@@ -1,0 +1,96 @@
+import { supabase } from './supabaseClient.js';
+import { esc } from './auth.js';
+
+export const NEIGHBORHOODS = ['Old Mill','Riverside','Orchard Hill','Eastgate','Downtown','Pinebrook Center'];
+
+export function setupFormHtml(){
+  return `<div class="wrap" style="padding-top:30px">
+  <h1>Set up your profile</h1>
+  <p class="muted small">This is what neighbors will see. You can change it anytime.</p>
+  <form class="card stack" data-form="setup" novalidate>
+    <label class="f">Username <span class="muted small">(letters, numbers, underscores)</span><input name="username" maxlength="20" required pattern="[A-Za-z0-9_]{3,20}"></label>
+    <label class="f">Display name<input name="display_name" maxlength="40" required></label>
+    <label class="f">Neighborhood<select name="neighborhood">${NEIGHBORHOODS.map(n=>`<option>${esc(n)}</option>`).join('')}</select></label>
+    <div class="err"></div>
+    <button class="btn primary" type="submit">Continue</button>
+  </form></div>`;
+}
+
+export function profileEditHtml(p){
+  return `<div class="wrap">
+  <h1>My profile</h1>
+  <form class="card stack" data-form="profile-edit" novalidate>
+    <div class="row"><img class="avatar" style="width:64px;height:64px" src="${esc(p.avatar_url||'')}" onerror="this.style.visibility='hidden'">
+      <label class="f" style="flex:1">Profile picture<input id="avatarFile" type="file" accept="image/*"></label></div>
+    <label class="f">Display name<input name="display_name" maxlength="40" required value="${esc(p.display_name)}"></label>
+    <label class="f">Username<input name="username" maxlength="20" required value="${esc(p.username)}"></label>
+    <label class="f">About me<textarea name="about" maxlength="400">${esc(p.about||'')}</textarea></label>
+    <label class="f">Phone<input name="phone" value="${esc(p.phone||'')}"></label>
+    <label class="f">Contact email<input name="contact_email" type="email" value="${esc(p.contact_email||'')}"></label>
+    <label class="f">Street address <span class="small muted">(private — only used if you share it for an agreed meetup)</span><input name="address" maxlength="160" value="${esc(p.address||'')}"></label>
+    <label class="f">Neighborhood<select name="neighborhood">${NEIGHBORHOODS.map(n=>`<option ${n===p.neighborhood?'selected':''}>${esc(n)}</option>`).join('')}</select></label>
+    <label class="row small"><input type="checkbox" name="delivery_driver" ${p.delivery_driver?'checked':''}> I want to deliver for neighbors</label>
+    <label class="row small"><input type="checkbox" id="showPin" ${p.show_pin?'checked':''}> Show my pin on the map <span class="muted">(your exact address is never shown — only an approximate pin)</span></label>
+    <div class="err"></div>
+    <button class="btn primary" type="submit">Save profile</button>
+  </form>
+  <button class="btn danger" id="signOutBtn" style="margin-top:14px">Sign out</button>
+  </div>`;
+}
+
+async function uploadAvatar(userId, file){
+  const ext = file.name.split('.').pop();
+  const path = `${userId}/avatar.${ext}`;
+  const {error} = await supabase.storage.from('avatars').upload(path, file, {upsert:true});
+  if(error) throw error;
+  const {data} = supabase.storage.from('avatars').getPublicUrl(path);
+  return data.publicUrl;
+}
+
+export function wireSetupForm(root, userId, onSaved){
+  const form = root.querySelector('form[data-form=setup]');
+  form.addEventListener('submit', async e=>{
+    e.preventDefault();
+    const errBox = form.querySelector('.err');
+    errBox.textContent='';
+    const d = Object.fromEntries(new FormData(form).entries());
+    try{
+      if(!/^[A-Za-z0-9_]{3,20}$/.test(d.username)) throw new Error('Usernames use 3-20 letters, numbers or underscores.');
+      const {error} = await supabase.from('profiles').insert({
+        id:userId, username:d.username, display_name:d.display_name, neighborhood:d.neighborhood
+      });
+      if(error) throw error;
+      onSaved();
+    }catch(err){ errBox.textContent = err.message || 'Could not save your profile.'; }
+  });
+}
+
+export function wireProfileEdit(root, userId, onSaved, onSignOut){
+  const form = root.querySelector('form[data-form=profile-edit]');
+  form.addEventListener('submit', async e=>{
+    e.preventDefault();
+    const errBox = form.querySelector('.err');
+    errBox.textContent='';
+    const d = Object.fromEntries(new FormData(form).entries());
+    try{
+      const patch = {
+        display_name:(d.display_name||'').trim(), username:(d.username||'').trim(),
+        about:(d.about||'').trim(), phone:(d.phone||'').trim(), contact_email:(d.contact_email||'').trim(),
+        address:(d.address||'').trim(), neighborhood:d.neighborhood,
+        delivery_driver: !!d.delivery_driver,
+        show_pin: !!root.querySelector('#showPin').checked
+      };
+      const fileInput = root.querySelector('#avatarFile');
+      if(fileInput && fileInput.files[0]){
+        patch.avatar_url = await uploadAvatar(userId, fileInput.files[0]);
+      }
+      const {error} = await supabase.from('profiles').update(patch).eq('id', userId);
+      if(error) throw error;
+      onSaved();
+    }catch(err){ errBox.textContent = err.message || 'Could not save.'; }
+  });
+  root.querySelector('#signOutBtn').addEventListener('click', async ()=>{
+    await supabase.auth.signOut();
+    onSignOut();
+  });
+}
