@@ -101,3 +101,9 @@ h1.authtext{margin-top:-14px}
   .authtext{margin-left:58px}
   h1.authtext{margin-top:-12px}
 }
+
+/* Voluntary help buttons + listing rewards */
+.help-btns{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.help-btns .btn{text-decoration:none}
+.listing-highlighted{border:2px solid #f5b301;box-shadow:0 2px 14px rgba(245,179,1,.35)}
+.listing-video{width:100%;max-height:320px;border-radius:10px;background:#000}

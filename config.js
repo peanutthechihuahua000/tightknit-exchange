@@ -24,3 +24,12 @@ export const SUPABASE_ANON_KEY = "sb_publishable_qUAr5vw6FT2mJXIS1jhccA_KQJSVOqQ
 export const ADSENSE_CLIENT = "";
 export const ADSENSE_SLOT_BANNER = "";
 export const ADSENSE_SLOT_GATE = "";
+
+// Rewarded ads ("watch an ad to unlock X") are a different Google product
+// from the banner: they run through Google Ad Manager's rewarded format,
+// NOT an AdSense display slot. Putting a regular display ad behind a
+// reward can get the AdSense account banned. Once the Ad Manager rewarded
+// unit exists, put its path here (looks like "/1234567/tightknit-rewarded").
+// Until then, the watch-an-ad buttons show a local sponsor message so the
+// features still work and can be tested.
+export const REWARDED_AD_UNIT_PATH = "";

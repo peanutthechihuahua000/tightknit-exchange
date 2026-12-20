@@ -6,7 +6,7 @@ import { marketViewHtml, renderListings, newListingFormHtml, wireNewListingForm,
 import { boardViewHtml, renderPosts, wireBoardForm, wireBoardActions } from './board.js';
 import { alertsViewHtml, renderAlerts, newAlertFormHtml, wireNewAlertForm, wireAlertActions } from './alerts.js';
 import { jobsViewHtml, renderJobs, newJobFormHtml, wireNewJobForm } from './jobs.js';
-import { adBannerHtml, renderQueuedAds } from './ads.js';
+import { adBannerHtml, renderQueuedAds, showAdGate } from './ads.js';
 import { adminPanelHtml, renderAdminPanel } from './admin.js';
 
 let session = null;
@@ -150,7 +150,20 @@ function missionCardHtml(){
     </button>
     ${missionOpen ? `<div class="small muted" style="margin-top:8px">
       <p>We believe strong communities are built by neighbors, not giant corporations. Our mission is to turn every neighborhood into a self-reliant, connected community where people trade with one another, back local small businesses, and keep each other safe. This platform is completely free to use.</p>
-      <p>If you'd like to help keep it running, a voluntary gift of any size is appreciated — Cash App <b>$LOTWI1</b> or Venmo <b>@LOTWI</b>. Never required.</p>
+      <p>If you'd like to help keep it running, there are three voluntary ways to help. Never required:</p>
+      <div class="help-btns">
+        <button class="btn sm primary" data-act="help-watch-ad">📺 Watch an ad</button>
+        <button class="btn sm primary" data-act="help-share">🤝 Share with a friend</button>
+        <button class="btn sm primary" data-act="help-give">💝 Give</button>
+      </div>
+      <div id="giveOptions" hidden>
+        <p>Thank you! A voluntary gift of any size is appreciated:</p>
+        <div class="help-btns">
+          <a class="btn sm" href="https://cash.app/$LOTWI1" target="_blank" rel="noopener">Cash App $LOTWI1</a>
+          <a class="btn sm" href="https://venmo.com/u/LOTWI" target="_blank" rel="noopener">Venmo @LOTWI</a>
+          <button class="btn sm" data-act="help-copy-give">Copy giving info</button>
+        </div>
+      </div>
     </div>` : ''}
   </div>`;
 }
@@ -168,6 +181,38 @@ function wireMissionCard(){
     missionOpen = !missionOpen;
     document.getElementById('missionCard').innerHTML = missionCardHtml();
     wireMissionCard();
+  });
+  const watchBtn = document.querySelector('[data-act=help-watch-ad]');
+  if(watchBtn) watchBtn.addEventListener('click', async ()=>{
+    const done = await showAdGate('Watching one short ad helps keep Tightknit Exchange free for the neighborhood.');
+    if(done) toast('Thank you for supporting Tightknit Exchange! 🙏');
+  });
+  const shareBtn = document.querySelector('[data-act=help-share]');
+  if(shareBtn) shareBtn.addEventListener('click', async ()=>{
+    const shareData = {
+      title: 'Tightknit Exchange',
+      text: 'Stronger stitched together. Join our neighborhood on Tightknit Exchange — local bakers, farmers, plumbers and fix-it neighbors on one map, plus a marketplace, jobs, and community board. Free!',
+      url: 'https://tightknit.lotwi.org'
+    };
+    try{
+      if(navigator.share){ await navigator.share(shareData); }
+      else{
+        await navigator.clipboard.writeText(shareData.text + ' ' + shareData.url);
+        toast('Share message copied — paste it to a friend!');
+      }
+    }catch(e){ /* user cancelled the share sheet */ }
+  });
+  const giveBtn = document.querySelector('[data-act=help-give]');
+  if(giveBtn) giveBtn.addEventListener('click', ()=>{
+    const box = document.getElementById('giveOptions');
+    if(box) box.hidden = !box.hidden;
+  });
+  const copyBtn = document.querySelector('[data-act=help-copy-give]');
+  if(copyBtn) copyBtn.addEventListener('click', async ()=>{
+    try{
+      await navigator.clipboard.writeText('Support Tightknit Exchange / Light of the World Initiative — Cash App $LOTWI1 or Venmo @LOTWI');
+      toast('Giving info copied!');
+    }catch(e){ toast('Cash App $LOTWI1 · Venmo @LOTWI'); }
   });
 }
 

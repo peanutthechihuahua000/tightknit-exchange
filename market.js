@@ -3,6 +3,10 @@ import { esc } from './auth.js';
 import { checkFields } from './moderation.js';
 import { reportButtonHtml, wireReportButtons } from './reports.js';
 import { getContacts } from './contacts.js';
+import { showAdGate } from './ads.js';
+
+const FREE_PHOTOS = 5;
+const MAX_PHOTOS = 10;
 
 export const CATEGORIES = ['Furniture','Clothing','Tools','Produce','Baked goods','Electronics','Household','Other'];
 
@@ -19,17 +23,38 @@ export async function renderListings(root, myId, canModerate=false){
   const {data, error} = await supabase.from('listings').select('*, profiles!listings_owner_id_fkey(display_name)').order('created_at',{ascending:false});
   if(error){ el.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
   if(!data.length){ el.innerHTML = '<div class="card muted">No listings yet. Be the first to post one!</div>'; return; }
-  const contacts = await getContacts(data.map(l=>l.owner_id));
-  el.innerHTML = data.map(l=>{
+  const now = new Date();
+  const visible = data.filter(l => {
+    const expires = l.expires_at ? new Date(l.expires_at)
+      : new Date(new Date(l.created_at).getTime() + 14*86400000);
+    l._expires = expires;
+    l._expired = expires <= now;
+    l._highlighted = l.highlighted_until && new Date(l.highlighted_until) > now;
+    return !l._expired || l.owner_id === myId;
+  }).sort((a,b) =>
+    (b._highlighted - a._highlighted) ||
+    (a._expired - b._expired) ||
+    (new Date(b.created_at) - new Date(a.created_at)));
+  if(!visible.length){ el.innerHTML = '<div class="card muted">No listings right now. Be the first to post one!</div>'; return; }
+  const contacts = await getContacts(visible.map(l=>l.owner_id));
+  el.innerHTML = visible.map(l=>{
     const seller = { ...(l.profiles || {}), ...(contacts[l.owner_id] || {}) };
     const photos = (l.photos||[]);
-    return `<div class="card stack">
-      <div class="row between"><b>${esc(l.title)}</b>${l.sold?'<span class="pill">Sold</span>':'<span class="pill green">Available</span>'}</div>
+    const daysLeft = Math.max(0, Math.ceil((l._expires - now) / 86400000));
+    return `<div class="card stack ${l._highlighted && !l._expired ? 'listing-highlighted' : ''}">
+      <div class="row between"><b>${l._highlighted && !l._expired ? '⭐ ' : ''}${esc(l.title)}</b>${l._expired?'<span class="pill alert">Expired</span>':l.sold?'<span class="pill">Sold</span>':'<span class="pill green">Available</span>'}</div>
       <div class="small muted">${esc(l.category)} · ${esc(l.price)} · listed by ${esc(seller.display_name||'a neighbor')}</div>
       ${photos.length?`<div class="photo-grid">${photos.map(p=>`<img src="${esc(p)}">`).join('')}</div>`:''}
+      ${l.video_url?`<video class="listing-video" src="${esc(l.video_url)}" controls playsinline preload="metadata"></video>`:''}
       <p>${esc(l.description||'')}</p>
+      <div class="small muted">${l._expired ? 'This listing has come down. Watch a short ad to put it back up for 2 more weeks.' : `Listed for ${daysLeft} more day${daysLeft===1?'':'s'}${l._highlighted ? ' · ⭐ highlighted' : ''}`}</div>
       <div class="small muted">${l.allow_full?'Asking price':''} ${l.allow_disc?'· Offers welcome':''} ${l.allow_barter?'· Open to barter':''} ${l.allow_cash?'· Cash ok':''} ${l.allow_delivery?'· Delivery possible':''}</div>
-      ${l.owner_id===myId?`<div class="row"><button class="btn sm" data-act="toggle-sold" data-id="${l.id}" data-sold="${l.sold}">${l.sold?'Mark available':'Mark sold'}</button><button class="btn sm danger" data-act="delete-listing" data-id="${l.id}">Delete</button></div>`
+      ${l.owner_id===myId?`<div class="row">
+          <button class="btn sm" data-act="toggle-sold" data-id="${l.id}" data-sold="${l.sold}">${l.sold?'Mark available':'Mark sold'}</button>
+          ${!l._highlighted && !l._expired ? `<button class="btn sm" data-act="highlight-listing" data-id="${l.id}">⭐ Highlight 24h (watch ad)</button>` : ''}
+          <button class="btn sm" data-act="extend-listing" data-id="${l.id}" data-expires="${l._expires.toISOString()}">📺 Extend 2 weeks (watch ad)</button>
+          <button class="btn sm danger" data-act="delete-listing" data-id="${l.id}">Delete</button>
+        </div>`
         :`<div class="small">Contact ${esc(seller.display_name||'the seller')}: ${esc(seller.phone||'no phone')} · ${esc(seller.contact_email||'no email')}</div>
           <div class="row">${reportButtonHtml('listing', l.id)}${canModerate?`<button class="btn sm danger" data-act="delete-listing" data-id="${l.id}">Remove (admin)</button>`:''}</div>`}
     </div>`;
@@ -44,7 +69,9 @@ export function newListingFormHtml(){
     <label class="f">Category<select name="category">${CATEGORIES.map(c=>`<option>${c}</option>`).join('')}</select></label>
     <label class="f">Price<input name="price" maxlength="40" required placeholder="$20, free, negotiable..."></label>
     <label class="f">Description<textarea name="description" maxlength="600"></textarea></label>
-    <label class="f">Photos <span class="small muted">(up to 6)</span><input id="photoFiles" type="file" accept="image/*" multiple></label>
+    <label class="f">Photos <span class="small muted">(5 included free — each extra photo, up to ${MAX_PHOTOS}, asks you to watch a short ad)</span><input id="photoFiles" type="file" accept="image/*" multiple></label>
+    <label class="f">Video <span class="small muted">(optional, 20 seconds max — watch a short ad to add it)</span><input id="videoFile" type="file" accept="video/*"></label>
+    <p class="small muted">Listings stay up for 2 weeks. You can extend yours for 2 more weeks, or highlight it at the top for 24 hours, by watching a short ad.</p>
     <div class="row small">
       <label class="row"><input type="checkbox" name="allow_full" checked> Accept asking price</label>
       <label class="row"><input type="checkbox" name="allow_disc"> Accept offers</label>
@@ -69,6 +96,34 @@ async function uploadListingPhotos(userId, files){
   return urls;
 }
 
+async function uploadListingVideo(userId, file){
+  const ext = (file.name.split('.').pop() || 'mp4').toLowerCase();
+  const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+  const {error} = await supabase.storage.from('listing-videos').upload(path, file);
+  if(error) throw error;
+  const {data} = supabase.storage.from('listing-videos').getPublicUrl(path);
+  return data.publicUrl;
+}
+
+function videoDurationSeconds(file){
+  return new Promise((resolve, reject)=>{
+    const v = document.createElement('video');
+    v.preload = 'metadata';
+    v.onloadedmetadata = ()=>{ URL.revokeObjectURL(v.src); resolve(v.duration); };
+    v.onerror = ()=>reject(new Error('Could not read that video file.'));
+    v.src = URL.createObjectURL(file);
+  });
+}
+
+// First 5 photos are free; every extra photo = one voluntary ad.
+async function earnExtraPhotos(count){
+  for(let i = FREE_PHOTOS; i < count; i++){
+    const ok = await showAdGate(`Photo ${i+1} of ${count}: the first ${FREE_PHOTOS} photos are free. Watch a short ad to add this extra photo.`);
+    if(!ok) return false;
+  }
+  return true;
+}
+
 export function wireNewListingForm(root, userId, onDone){
   const form = root.querySelector('form[data-form=new-listing]');
   form.addEventListener('submit', async e=>{
@@ -82,12 +137,26 @@ export function wireNewListingForm(root, userId, onDone){
       const fileInput = root.querySelector('#photoFiles');
       let photos = [];
       if(fileInput && fileInput.files.length){
-        if(fileInput.files.length > 6) throw new Error('Up to 6 photos.');
+        if(fileInput.files.length > MAX_PHOTOS) throw new Error(`Up to ${MAX_PHOTOS} photos.`);
+        if(fileInput.files.length > FREE_PHOTOS && !(await earnExtraPhotos(fileInput.files.length)))
+          throw new Error(`No problem — remove the extra photos to post with ${FREE_PHOTOS}, or watch the ad to keep them.`);
         photos = await uploadListingPhotos(userId, fileInput.files);
+      }
+      let video_url = null;
+      const videoInput = root.querySelector('#videoFile');
+      if(videoInput && videoInput.files.length){
+        const vf = videoInput.files[0];
+        if(vf.size > 50*1024*1024) throw new Error('That video is too large (50 MB max).');
+        const secs = await videoDurationSeconds(vf);
+        if(secs > 20.5) throw new Error(`That video is ${Math.round(secs)} seconds — 20 seconds max. Trim it and try again.`);
+        const ok = await showAdGate('Watch a short ad to add your video to this listing.');
+        if(!ok) throw new Error('No problem — remove the video to post without it, or watch the ad to keep it.');
+        video_url = await uploadListingVideo(userId, vf);
       }
       const {error} = await supabase.from('listings').insert({
         owner_id:userId, title:d.title.trim(), category:d.category, price:d.price.trim(),
-        description:(d.description||'').trim(), photos,
+        description:(d.description||'').trim(), photos, video_url,
+        expires_at: new Date(Date.now() + 14*86400000).toISOString(),
         allow_full:!!d.allow_full, allow_disc:!!d.allow_disc, allow_barter:!!d.allow_barter,
         allow_cash:!!d.allow_cash, allow_delivery:!!d.allow_delivery
       });
@@ -106,6 +175,26 @@ export async function wireListingActions(root, onChanged){
   root.querySelectorAll('[data-act=delete-listing]').forEach(b=>b.addEventListener('click', async ()=>{
     if(!confirm('Delete this listing?')) return;
     await supabase.from('listings').delete().eq('id', b.dataset.id);
+    onChanged();
+  }));
+  root.querySelectorAll('[data-act=highlight-listing]').forEach(b=>b.addEventListener('click', async ()=>{
+    const ok = await showAdGate('Watch a short ad to highlight this listing at the top of the Marketplace for 24 hours.');
+    if(!ok) return;
+    const {error} = await supabase.from('listings')
+      .update({highlighted_until: new Date(Date.now() + 86400000).toISOString()})
+      .eq('id', b.dataset.id);
+    if(error){ alert(error.message); return; }
+    onChanged();
+  }));
+  root.querySelectorAll('[data-act=extend-listing]').forEach(b=>b.addEventListener('click', async ()=>{
+    const ok = await showAdGate('Watch a short ad to keep this listing up for 2 more weeks.');
+    if(!ok) return;
+    const current = new Date(b.dataset.expires).getTime();
+    const base = Math.max(current, Date.now());
+    const {error} = await supabase.from('listings')
+      .update({expires_at: new Date(base + 14*86400000).toISOString()})
+      .eq('id', b.dataset.id);
+    if(error){ alert(error.message); return; }
     onChanged();
   }));
 }

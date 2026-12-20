@@ -3,7 +3,7 @@
 // "reserved for a sponsor" placeholder and never blocks the app.
 // Once ADSENSE_CLIENT and a slot ID are filled in, real ads turn on
 // automatically — no other file needs to change.
-import { ADSENSE_CLIENT, ADSENSE_SLOT_BANNER, ADSENSE_SLOT_GATE } from './config.js';
+import { ADSENSE_CLIENT, ADSENSE_SLOT_BANNER, REWARDED_AD_UNIT_PATH } from './config.js';
 
 function adsConfigured(slot){
   return Boolean(ADSENSE_CLIENT && slot);
@@ -56,28 +56,99 @@ export async function renderQueuedAds(root){
   }
 }
 
-// "Watch an ad to unlock" gate. Resolves true when the visitor may
-// continue. With no ads configured there is nothing to watch, so it
-// lets them straight through instead of blocking on a placeholder.
-export function showAdGate(){
-  if(!adsConfigured(ADSENSE_SLOT_GATE)) return Promise.resolve(true);
+// "Watch an ad" gate for voluntary rewards (extra photos, highlight,
+// extend a listing, add a video, or just supporting the ministry).
+//
+// IMPORTANT POLICY NOTE: rewards must use Google's rewarded ad format
+// (Ad Manager), never a regular AdSense display ad -- incentivizing views
+// of display ads can get the account banned. If REWARDED_AD_UNIT_PATH is
+// set in config.js, this shows a real rewarded ad and only grants the
+// reward when Google says it was earned. Until then it shows a local
+// sponsor message with a short countdown so the features work for testing
+// and local sponsors can fill the space.
+//
+// Resolves true if the reward was earned, false if they backed out.
+export function showAdGate(reason){
+  const rewardText = reason || 'Thanks for helping keep Tightknit Exchange free.';
+  if(REWARDED_AD_UNIT_PATH) return showRewardedAd(rewardText);
+  return showSponsorGate(rewardText);
+}
+
+function showSponsorGate(rewardText){
   return new Promise(resolve=>{
     const overlay = document.createElement('div');
     overlay.className = 'ad-gate-overlay';
     overlay.innerHTML = `<div class="ad-gate-card">
-      <h2>One quick ad</h2>
-      <p class="small muted">Watching this helps keep Tightknit Exchange free.</p>
-      <div class="ad-gate-slot">${adUnitHtml(ADSENSE_SLOT_GATE)}</div>
-      <button class="btn primary" type="button" data-act="ad-continue" disabled>Please wait…</button>
+      <h2>📺 Watch a short ad</h2>
+      <p class="small muted">${rewardText}</p>
+      <div class="ad-gate-slot"><div class="ad-placeholder" style="min-height:120px">
+        This space is reserved for a local sponsor.<br>
+        <span class="small">Your business here — contact lightoftheworldinitiative@gmail.com</span>
+      </div></div>
+      <button class="btn primary" type="button" data-act="ad-continue" disabled>Please wait 5…</button>
       <button class="btn" type="button" data-act="ad-cancel">Not now</button>
     </div>`;
     document.body.appendChild(overlay);
-    renderQueuedAds(overlay);
     const continueBtn = overlay.querySelector('[data-act=ad-continue]');
-    // AdSense display ads have no "finished watching" event, so enable
-    // Continue after a short wait rather than trapping the visitor.
-    setTimeout(()=>{ continueBtn.disabled = false; continueBtn.textContent = 'Continue'; }, 5000);
-    continueBtn.addEventListener('click', ()=>{ overlay.remove(); resolve(true); });
-    overlay.querySelector('[data-act=ad-cancel]').addEventListener('click', ()=>{ overlay.remove(); resolve(false); });
+    let left = 5;
+    const timer = setInterval(()=>{
+      left -= 1;
+      if(left <= 0){
+        clearInterval(timer);
+        continueBtn.disabled = false;
+        continueBtn.textContent = 'Continue';
+      } else {
+        continueBtn.textContent = `Please wait ${left}…`;
+      }
+    }, 1000);
+    continueBtn.addEventListener('click', ()=>{ clearInterval(timer); overlay.remove(); resolve(true); });
+    overlay.querySelector('[data-act=ad-cancel]').addEventListener('click', ()=>{ clearInterval(timer); overlay.remove(); resolve(false); });
+  });
+}
+
+// Real Google rewarded ad via Google Publisher Tag (Ad Manager).
+function showRewardedAd(rewardText){
+  return new Promise(resolve=>{
+    const load = () => new Promise((res, rej)=>{
+      if(window.googletag && window.googletag.apiReady) return res();
+      const s = document.createElement('script');
+      s.async = true;
+      s.src = 'https://securepubads.g.doubleclick.net/tag/js/gpt.js';
+      s.onload = res; s.onerror = rej;
+      document.head.appendChild(s);
+    });
+    load().then(()=>{
+      window.googletag = window.googletag || { cmd: [] };
+      googletag.cmd.push(()=>{
+        const slot = googletag.defineOutOfPageSlot(
+          REWARDED_AD_UNIT_PATH,
+          googletag.enums.OutOfPageFormat.REWARDED
+        );
+        if(!slot){ resolve(false); return; }
+        slot.addService(googletag.pubads());
+        let granted = false;
+        googletag.pubads().addEventListener('rewardedSlotReady', event=>{
+          if(event.slot !== slot) return;
+          if(confirm(rewardText + '\n\nWatch a short ad now?')){
+            event.makeRewardedVisible();
+          } else {
+            googletag.destroySlots([slot]);
+            resolve(false);
+          }
+        });
+        googletag.pubads().addEventListener('rewardedSlotGranted', event=>{
+          if(event.slot === slot) granted = true;
+        });
+        googletag.pubads().addEventListener('rewardedSlotClosed', event=>{
+          if(event.slot !== slot) return;
+          googletag.destroySlots([slot]);
+          resolve(granted);
+        });
+        googletag.enableServices();
+        googletag.display(slot);
+        // If no rewarded ad is available, don't trap the user.
+        setTimeout(()=>{ if(!granted){ try{ googletag.destroySlots([slot]); }catch(e){} resolve(false); } }, 15000);
+      });
+    }).catch(()=>resolve(false));
   });
 }
