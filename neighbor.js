@@ -42,7 +42,7 @@ export function ratingsSummaryHtml(byRole){
   // Only overall shows at first; tapping it drops down every department.
   // Unrated departments show a dash.
   return `<details class="ratings-drop">
-    <summary style="cursor:pointer;list-style:none">${overall} <span class="small muted">▾ tap for departments</span></summary>
+    <summary style="cursor:pointer;list-style:none">${overall} <span class="small muted">▾</span></summary>
     ${RATING_ROLES.map(([r])=>{
       const s = byRole[r];
       return `<div class="small" style="margin-left:14px">${roleLabel(r)} ${s ? starsHtml(s.sum/s.count, s.count) : '<span class="muted">-</span>'}</div>`;
