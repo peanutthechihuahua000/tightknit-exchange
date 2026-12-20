@@ -9,7 +9,6 @@ export const JOB_CATEGORIES = ['General labor','Delivery & driving','Childcare',
 export function jobsViewHtml(){
   return `<div class="wrap">
     <div class="row between"><h1>Job board</h1><button class="btn primary" data-act="new-job">+ Post a job</button></div>
-    <p class="small muted">Odd jobs and gig work from neighbors. Not a substitute for a background check — meet in public and trust your judgment.</p>
     <div id="jobResults" class="stack"></div>
   </div>`;
 }

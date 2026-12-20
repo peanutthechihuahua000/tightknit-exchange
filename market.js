@@ -69,7 +69,7 @@ export function newListingFormHtml(){
     <label class="f">Category<select name="category">${CATEGORIES.map(c=>`<option>${c}</option>`).join('')}</select></label>
     <label class="f">Price<input name="price" maxlength="40" required placeholder="$20, free, negotiable..."></label>
     <label class="f">Description<textarea name="description" maxlength="600"></textarea></label>
-    <label class="f">Photos <span class="small muted">(5 included free — each extra photo, up to ${MAX_PHOTOS}, asks you to watch a short ad)</span><input id="photoFiles" type="file" accept="image/*" multiple></label>
+    <label class="f">Photos<input id="photoFiles" type="file" accept="image/*" multiple></label>
     <label class="f">Video <span class="small muted">(optional, 20 seconds max — watch a short ad to add it)</span><input id="videoFile" type="file" accept="video/*"></label>
     <p class="small muted">Listings stay up for 2 weeks. You can extend yours for 2 more weeks, or highlight it at the top for 24 hours, by watching a short ad.</p>
     <div class="row small">
@@ -85,15 +85,13 @@ export function newListingFormHtml(){
 }
 
 async function uploadListingPhotos(userId, files){
-  const urls = [];
-  for(const file of files){
+  return Promise.all([...files].map(async file=>{
     const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2)}.${file.name.split('.').pop()}`;
     const {error} = await supabase.storage.from('listing-photos').upload(path, file);
     if(error) throw error;
     const {data} = supabase.storage.from('listing-photos').getPublicUrl(path);
-    urls.push(data.publicUrl);
-  }
-  return urls;
+    return data.publicUrl;
+  }));
 }
 
 async function uploadListingVideo(userId, file){
@@ -115,13 +113,14 @@ function videoDurationSeconds(file){
   });
 }
 
-// First 5 photos are free; every extra photo = one voluntary ad.
-async function earnExtraPhotos(count){
-  for(let i = FREE_PHOTOS; i < count; i++){
-    const ok = await showAdGate(`Photo ${i+1} of ${count}: the first ${FREE_PHOTOS} photos are free. Watch a short ad to add this extra photo.`);
-    if(!ok) return false;
-  }
-  return true;
+// First 5 photos are free; ONE voluntary ad covers all extra photos
+// (and the video too, if there is one) — then it posts by itself.
+async function earnExtras(photoCount, hasVideo){
+  const extras = [];
+  if(photoCount > FREE_PHOTOS) extras.push(`${photoCount - FREE_PHOTOS} extra photo${photoCount - FREE_PHOTOS === 1 ? '' : 's'}`);
+  if(hasVideo) extras.push('your video');
+  if(!extras.length) return true;
+  return showAdGate(`Watch one short ad to add ${extras.join(' and ')}. It posts automatically when the ad finishes.`);
 }
 
 export function wireNewListingForm(root, userId, onDone){
@@ -135,24 +134,23 @@ export function wireNewListingForm(root, userId, onDone){
       const blocked = checkFields([d.title, d.description]);
       if(blocked) throw new Error(blocked);
       const fileInput = root.querySelector('#photoFiles');
-      let photos = [];
-      if(fileInput && fileInput.files.length){
-        if(fileInput.files.length > MAX_PHOTOS) throw new Error(`Up to ${MAX_PHOTOS} photos.`);
-        if(fileInput.files.length > FREE_PHOTOS && !(await earnExtraPhotos(fileInput.files.length)))
-          throw new Error(`No problem — remove the extra photos to post with ${FREE_PHOTOS}, or watch the ad to keep them.`);
-        photos = await uploadListingPhotos(userId, fileInput.files);
-      }
-      let video_url = null;
+      const photoCount = fileInput ? fileInput.files.length : 0;
+      if(photoCount > MAX_PHOTOS) throw new Error(`Up to ${MAX_PHOTOS} photos.`);
       const videoInput = root.querySelector('#videoFile');
-      if(videoInput && videoInput.files.length){
-        const vf = videoInput.files[0];
+      const vf = (videoInput && videoInput.files.length) ? videoInput.files[0] : null;
+      if(vf){
         if(vf.size > 50*1024*1024) throw new Error('That video is too large (50 MB max).');
         const secs = await videoDurationSeconds(vf);
         if(secs > 20.5) throw new Error(`That video is ${Math.round(secs)} seconds — 20 seconds max. Trim it and try again.`);
-        const ok = await showAdGate('Watch a short ad to add your video to this listing.');
-        if(!ok) throw new Error('No problem — remove the video to post without it, or watch the ad to keep it.');
-        video_url = await uploadListingVideo(userId, vf);
       }
+      if(!(await earnExtras(photoCount, !!vf)))
+        throw new Error(`No problem — remove the extras to post free, or watch the ad to keep them.`);
+      const submitBtn = form.querySelector('button[type=submit]');
+      if(submitBtn){ submitBtn.disabled = true; submitBtn.textContent = 'Posting…'; }
+      const [photos, video_url] = await Promise.all([
+        photoCount ? uploadListingPhotos(userId, fileInput.files) : Promise.resolve([]),
+        vf ? uploadListingVideo(userId, vf) : Promise.resolve(null)
+      ]);
       const {error} = await supabase.from('listings').insert({
         owner_id:userId, title:d.title.trim(), category:d.category, price:d.price.trim(),
         description:(d.description||'').trim(), photos, video_url,
@@ -162,7 +160,11 @@ export function wireNewListingForm(root, userId, onDone){
       });
       if(error) throw error;
       onDone();
-    }catch(err){ errBox.textContent = err.message || 'Could not post that listing.'; }
+    }catch(err){
+      errBox.textContent = err.message || 'Could not post that listing.';
+      const submitBtn = form.querySelector('button[type=submit]');
+      if(submitBtn){ submitBtn.disabled = false; submitBtn.textContent = 'Post listing'; }
+    }
   });
 }
 

@@ -10,10 +10,9 @@ const MAX_PHOTOS = 10;
 export function boardViewHtml(){
   return `<div class="wrap">
     <h1>Community board</h1>
-    <p class="muted small">Keep it kind and clean.</p>
     <form class="card stack" data-form="new-post" novalidate>
       <textarea name="body" maxlength="500" placeholder="Share something with your neighbors..." required></textarea>
-      <label class="f">Photos <span class="small muted">(5 included free — each extra photo, up to ${MAX_PHOTOS}, asks you to watch a short ad)</span><input id="postPhotoFiles" type="file" accept="image/*" multiple></label>
+      <label class="f">Photos<input id="postPhotoFiles" type="file" accept="image/*" multiple></label>
       <div class="err"></div>
       <button class="btn primary" type="submit">Post</button>
     </form>
@@ -37,15 +36,13 @@ export async function renderPosts(root, myId, canModerate=false){
 }
 
 async function uploadPostPhotos(userId, files){
-  const urls = [];
-  for(const file of files){
+  return Promise.all([...files].map(async file=>{
     const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2)}.${file.name.split('.').pop()}`;
     const {error} = await supabase.storage.from('listing-photos').upload(path, file);
     if(error) throw error;
     const {data} = supabase.storage.from('listing-photos').getPublicUrl(path);
-    urls.push(data.publicUrl);
-  }
-  return urls;
+    return data.publicUrl;
+  }));
 }
 
 export function wireBoardForm(root, userId, onDone){
@@ -62,8 +59,9 @@ export function wireBoardForm(root, userId, onDone){
       const fileInput = root.querySelector('#postPhotoFiles');
       if(fileInput && fileInput.files.length){
         if(fileInput.files.length > MAX_PHOTOS) throw new Error(`Up to ${MAX_PHOTOS} photos.`);
-        for(let i = FREE_PHOTOS; i < fileInput.files.length; i++){
-          const ok = await showAdGate(`Photo ${i+1} of ${fileInput.files.length}: the first ${FREE_PHOTOS} photos are free. Watch a short ad to add this extra photo.`);
+        if(fileInput.files.length > FREE_PHOTOS){
+          const extra = fileInput.files.length - FREE_PHOTOS;
+          const ok = await showAdGate(`Watch one short ad to add ${extra} extra photo${extra===1?'':'s'}. It posts automatically when the ad finishes.`);
           if(!ok) throw new Error(`No problem — remove the extra photos to post with ${FREE_PHOTOS}, or watch the ad to keep them.`);
         }
         photos = await uploadPostPhotos(userId, fileInput.files);

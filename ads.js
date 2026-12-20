@@ -115,8 +115,9 @@ function showSponsorGate(rewardText){
       left -= 1;
       if(left <= 0){
         clearInterval(timer);
-        continueBtn.disabled = false;
-        continueBtn.textContent = 'Continue';
+        continueBtn.textContent = 'Posting…';
+        overlay.remove();
+        resolve(true);
       } else {
         continueBtn.textContent = `Please wait ${left}…`;
       }
