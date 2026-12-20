@@ -75,7 +75,7 @@ export function mapViewHtml(){
         <label class="row small" style="gap:6px"><input type="checkbox" id="showPinToggle"> Show my pin on map</label>
         <div class="row" style="align-items:center;gap:8px;margin-top:6px">
           <span class="small muted" style="white-space:nowrap">Radius: <b id="radiusLabel"></b></span>
-          <input type="range" id="radiusSlider" min="1" max="200" step="1" style="flex:1">
+          <input type="range" id="radiusSlider" min="1" max="100" step="1" style="flex:1">
         </div>
       </div>
     </div>
@@ -116,14 +116,14 @@ export async function initMap(root, me, onProfileUpdated){
     onProfileUpdated();
   });
 
-  let radiusMiles = me.radius_miles || 25;
+  let radiusMiles = Math.min(100, me.radius_miles || 25);
   const radiusSlider = root.querySelector('#radiusSlider');
   const radiusLabel = root.querySelector('#radiusLabel');
   radiusSlider.value = radiusMiles;
   radiusLabel.textContent = radiusMiles + ' mi';
   function paintRadius(){
-    const pct = ((radiusMiles - 1) / (200 - 1)) * 100;
-    radiusSlider.style.background = `linear-gradient(to right, var(--accent) 0%, var(--accent) ${pct}%, var(--line) ${pct}%, var(--line) 100%)`;
+    const pct = ((radiusMiles - 1) / (100 - 1)) * 100;
+    radiusSlider.style.backgroundImage = `linear-gradient(to right, var(--accent) 0%, var(--accent) ${pct}%, var(--line) ${pct}%, var(--line) 100%)`;
   }
   paintRadius();
 
