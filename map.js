@@ -65,17 +65,12 @@ export function mapViewHtml(){
       </div>
     </div>
     <div class="map-wrap">
-      <div class="map-pill-row">
-        <button class="pill-filter on" data-filter="all" type="button">All</button>
-        <button class="pill-filter" data-filter="services" type="button"><span class="dot services"></span>Offers services</button>
-        <button class="pill-filter" data-filter="neighbor" type="button"><span class="dot neighbor"></span>Neighbor</button>
-      </div>
       <div id="map"></div>
       <div class="map-floating-box">
         <label class="row small" style="gap:6px"><input type="checkbox" id="showPinToggle"> Show my pin on map</label>
         <div class="row" style="align-items:center;gap:8px;margin-top:6px">
           <span class="small muted" style="white-space:nowrap">Radius: <b id="radiusLabel"></b></span>
-          <input type="range" id="radiusSlider" min="1" max="100" step="1" style="flex:1">
+          <input type="range" id="radiusSlider" min="5" max="100" step="5" style="flex:1">
         </div>
       </div>
     </div>
@@ -116,13 +111,13 @@ export async function initMap(root, me, onProfileUpdated){
     onProfileUpdated();
   });
 
-  let radiusMiles = Math.min(100, me.radius_miles || 25);
+  let radiusMiles = Math.max(5, Math.min(100, Math.round((me.radius_miles || 25)/5)*5));
   const radiusSlider = root.querySelector('#radiusSlider');
   const radiusLabel = root.querySelector('#radiusLabel');
   radiusSlider.value = radiusMiles;
   radiusLabel.textContent = radiusMiles + ' mi';
   function paintRadius(){
-    const pct = ((radiusMiles - 1) / (100 - 1)) * 100;
+    const pct = ((radiusMiles - 5) / (100 - 5)) * 100;
     radiusSlider.style.backgroundImage = `linear-gradient(to right, var(--accent) 0%, var(--accent) ${pct}%, var(--line) ${pct}%, var(--line) 100%)`;
   }
   paintRadius();
@@ -247,7 +242,6 @@ export async function initMap(root, me, onProfileUpdated){
 
   let allNeighbors = [];
   let neighborMarkers = [];
-  let activeFilter = 'all';
   let searchTerm = '';
   let priceMin = null, priceMax = null;
 
@@ -271,7 +265,7 @@ export async function initMap(root, me, onProfileUpdated){
     }
     // Fallback until the safety SQL update has been run in Supabase.
     const {data: neighbors, error} = await supabase.from('profiles')
-      .select('id,display_name,professions,delivery_driver,price_from,lat,lng,show_pin')
+      .select('id,display_name,avatar_url,about,neighborhood,city,state,professions,delivery_driver,price_from,lat,lng,show_pin')
       .not('lat','is', null).neq('id', me.id);
     if(error || !neighbors){ allNeighbors = []; renderList(); return; }
     allNeighbors = neighbors
@@ -286,8 +280,6 @@ export async function initMap(root, me, onProfileUpdated){
     neighborMarkers = [];
 
     let list = allNeighbors;
-    if(activeFilter === 'services') list = list.filter(n=> n.delivery_driver || (n.professions||[]).length);
-    if(activeFilter === 'neighbor') list = list.filter(n=> !n.delivery_driver && !(n.professions||[]).length);
     if(priceMin!=null || priceMax!=null){
       list = list.filter(n=>{
         if(n.price_from==null) return false;
@@ -309,7 +301,19 @@ export async function initMap(root, me, onProfileUpdated){
       const [jl, jg] = [n.lat, n.lng]; // already approximate from the server
       const profLine = (n.professions||[]).map(p=>esc(p.profession)).join(', ');
       const kind = (n.delivery_driver || (n.professions||[]).length) ? 'services' : 'neighbor';
-      const marker = L.marker([jl,jg], {icon: pinIcon(kind)}).addTo(map).bindPopup(`<b>${esc(n.display_name)}</b>${profLine?'<br>'+profLine:''}`);
+      const place = [n.neighborhood, n.city, n.state].filter(Boolean).join(', ');
+      const popup = `<div style="min-width:180px">
+        <div style="display:flex;gap:8px;align-items:center">
+          ${n.avatar_url?`<img src="${esc(n.avatar_url)}" style="width:40px;height:40px;border-radius:50%;object-fit:cover">`:''}
+          <div><b>${esc(n.display_name)}</b>${place?`<div style="font-size:.8em;opacity:.75">${esc(place)}</div>`:''}</div>
+        </div>
+        ${profLine?`<div style="margin-top:6px">🛠 ${profLine}</div>`:'<div style="margin-top:6px;opacity:.75">Neighbor</div>'}
+        ${n.price_from!=null?`<div>Starting at $${esc(String(n.price_from))}</div>`:''}
+        ${n.delivery_driver?'<div>🚗 Delivers for neighbors</div>':''}
+        ${n.about?`<div style="margin-top:6px;font-size:.9em">${esc(n.about)}</div>`:''}
+        <div style="margin-top:6px;font-size:.85em;opacity:.75">≈ ${n.distance.toFixed(1)} mi away</div>
+      </div>`;
+      const marker = L.marker([jl,jg], {icon: pinIcon(kind)}).addTo(map).bindPopup(popup);
       neighborMarkers.push(marker);
     });
 
@@ -326,12 +330,6 @@ export async function initMap(root, me, onProfileUpdated){
 
   root.querySelector('#neighborSearch').addEventListener('input', e=>{ searchTerm = e.target.value; renderList(); });
 
-  function setFilter(f){
-    activeFilter = f;
-    root.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('on', x.dataset.filter===f));
-    renderList();
-  }
-  root.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click', ()=>setFilter(b.dataset.filter)));
   root.querySelector('#locateBtn').addEventListener('click', ()=>{ map.setView(center, 13); });
 
   const priceBtn = root.querySelector('#priceFilterBtn');
