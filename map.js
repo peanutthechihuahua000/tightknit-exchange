@@ -90,7 +90,12 @@ export function mapViewHtml(){
         <input id="typedLocation" placeholder="City, ZIP, or address — e.g. Arcadia, FL" style="flex:1">
         <button class="btn sm primary" id="typedLocationBtn" type="button">Go</button>
       </div>
-      <span class="small muted">Browsing somewhere else doesn't move your pin. Your pin stays at your saved home location.</span>
+      <span class="small muted">Browsing somewhere else doesn't move your pin. Your pin stays at your saved home location. Neighbors only ever see an approximate pin (shifted a few hundred meters), never your exact spot.</span>
+      <div id="locPermBox" hidden>
+        <p class="small" style="margin:4px 0">Location is off for this site, so the map can't center on you automatically.</p>
+        <button class="btn sm primary" id="locPermBtn" type="button">Allow location</button>
+        <p class="small muted" id="locPermHelp" hidden>If no popup appears: tap the lock/tune icon in Chrome's address bar → Permissions → Location → Allow, then reload.</p>
+      </div>
     </div>
     <p class="small muted" id="mapHint"></p>
     <h2 id="neighborCount" style="margin-top:18px"></h2>
@@ -195,6 +200,21 @@ export async function initMap(root, me, onProfileUpdated){
   // Default browse center = where you are now (approximate is fine).
   // Saved home is only the fallback, and browsing never moves your pin.
   // First visit (no home saved): current location also becomes home.
+  const locPermBox = root.querySelector('#locPermBox');
+  function showLocPermBox(){
+    if(locPermBox) locPermBox.hidden = false;
+  }
+  const locPermBtn = root.querySelector('#locPermBtn');
+  if(locPermBtn) locPermBtn.addEventListener('click', ()=>{
+    root.querySelector('#locPermHelp').hidden = false;
+    root.querySelector('#useCurrentBtn').click();
+  });
+  if(navigator.permissions && navigator.permissions.query){
+    navigator.permissions.query({name:'geolocation'}).then(st=>{
+      if(st.state === 'denied') showLocPermBox();
+      st.onchange = ()=>{ if(st.state === 'granted' && locPermBox) locPermBox.hidden = true; };
+    }).catch(()=>{});
+  }
   if(navigator.geolocation){
     mapHint.textContent = 'Finding your location…';
     navigator.geolocation.getCurrentPosition(async pos=>{
@@ -208,6 +228,7 @@ export async function initMap(root, me, onProfileUpdated){
         setBrowseCenter(lat, lng, 'Showing neighbors near where you are now. Tap Home to browse near home instead.');
       }
     }, ()=>{
+      showLocPermBox();
       mapHint.textContent = homeCenter
         ? 'Showing neighbors near home. Allow location or type a city/ZIP under the map to browse elsewhere.'
         : 'Could not get your location — type your city or ZIP under the map, then save it as home.';
