@@ -49,7 +49,7 @@ export async function renderListings(root, myId, canModerate=false){
       ${l.video_url?`<video class="listing-video" src="${esc(l.video_url)}" controls playsinline preload="metadata"></video>`:''}
       <p>${esc(l.description||'')}</p>
       <div class="small muted">${l._expired ? 'This listing has come down. Watch a short ad to put it back up for 2 more weeks.' : `Listed for ${daysLeft} more day${daysLeft===1?'':'s'}${l._highlighted ? ' · ⭐ highlighted' : ''}`}</div>
-      <div class="small muted">${l.allow_full?'Asking price':''} ${l.allow_disc?'· Offers welcome':''} ${l.allow_barter?'· Open to barter':''} ${l.allow_cash?'· Cash ok':''} ${l.allow_delivery?'· Delivery possible':''}</div>
+      <div class="small muted">${l.allow_full?'Asking price':''} ${l.allow_disc?'· Offers welcome':''} ${l.allow_barter?'· Open to barter':''} ${l.allow_card!==false?'· Card ok':''} ${l.allow_cash?'· Cash ok':''} ${l.allow_delivery?'· Delivery possible':''}</div>
       ${l.owner_id===myId?`<div class="row">
           <button class="btn sm" data-act="toggle-sold" data-id="${l.id}" data-sold="${l.sold}">${l.sold?'Mark available':'Mark sold'}</button>
           ${!l._highlighted && !l._expired ? `<button class="btn sm" data-act="highlight-listing" data-id="${l.id}">⭐ Highlight 24h (watch ad)</button>` : ''}
@@ -77,6 +77,7 @@ export function newListingFormHtml(){
       <label class="row"><input type="checkbox" name="allow_full" checked> Accept asking price</label>
       <label class="row"><input type="checkbox" name="allow_disc"> Accept offers</label>
       <label class="row"><input type="checkbox" name="allow_barter"> Allow barter</label>
+      <label class="row"><input type="checkbox" name="allow_card" checked> Accept card (default)</label>
       <label class="row"><input type="checkbox" name="allow_cash" checked> Accept cash</label>
       <label class="row"><input type="checkbox" name="allow_delivery" checked> Allow delivery</label>
     </div>
@@ -157,7 +158,7 @@ export function wireNewListingForm(root, userId, onDone){
         description:(d.description||'').trim(), photos, video_url,
         expires_at: new Date(Date.now() + 14*86400000).toISOString(),
         allow_full:!!d.allow_full, allow_disc:!!d.allow_disc, allow_barter:!!d.allow_barter,
-        allow_cash:!!d.allow_cash, allow_delivery:!!d.allow_delivery
+        allow_cash:!!d.allow_cash, allow_card:d.allow_card!==undefined, allow_delivery:!!d.allow_delivery
       });
       if(error) throw error;
       onDone();

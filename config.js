@@ -33,3 +33,7 @@ export const ADSENSE_SLOT_GATE = "";
 // Until then, the watch-an-ad buttons show a local sponsor message so the
 // features still work and can be tested.
 export const REWARDED_AD_UNIT_PATH = "";
+
+// Stripe publishable key (safe to be public). TEST key for now —
+// swap to pk_live_... when payments go live.
+export const STRIPE_PUBLISHABLE_KEY = "pk_test_51UoloD0O5CdBycq44UlyCBIFlI6NqL5rkqFPbu22tis8h8I9MWf1q0J9qxIGkXzVBBs1TIY7al64MiR96IS3p6QV00KQ1Yh2Z8";

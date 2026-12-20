@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient.js';
+import { startCardPayment, startPayoutSetup } from './payments.js';
 import { esc } from './auth.js';
 
 // A "deal" is how the app knows something began and finished:
@@ -77,6 +78,12 @@ export function myDealsHtml(){
 }
 
 export async function renderMyDeals(root, myId, onChanged){
+  const payoutBtn = root.querySelector('#payoutSetupBtn');
+  if(payoutBtn) payoutBtn.onclick = async ()=>{
+    payoutBtn.disabled = true;
+    try{ await startPayoutSetup(); }
+    catch(e){ toast(e.message || 'Payout setup could not start.'); payoutBtn.disabled = false; }
+  };
   const box = root.querySelector('#myDeals');
   if(!box) return;
   const [{data: deals, error}, {data: myRatings}] = await Promise.all([
