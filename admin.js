@@ -1,0 +1,161 @@
+import { supabase } from './supabaseClient.js';
+import { esc } from './auth.js';
+
+// Admin / moderator panel, shown on the Me tab for admins and moderators.
+//
+// Powers:
+//  - Admin (owner only): remove anything, suspend, ban/unban,
+//    promote/demote moderators, resolve reports.
+//  - Moderator: remove anything, suspend/unsuspend, resolve reports.
+//    Moderators cannot ban and cannot promote anyone -- that is enforced
+//    in the database too, not just hidden here.
+// Every action is written to moderation_actions, which queues an email
+// to the owner (see schema-update-safety.txt).
+
+const KIND_TABLE = { listing: 'listings', post: 'posts', alert: 'alerts', job: 'jobs' };
+
+export function adminPanelHtml(profile) {
+  const role = profile.is_admin ? 'Admin (owner)' : 'Moderator';
+  return `<div class="wrap" style="margin-top:22px">
+    <h1>🛡️ ${role} panel</h1>
+    <p class="small muted">Reports, members, suspensions${profile.is_admin ? ', bans, and moderator promotion' : ''}. Every action is logged and emailed to the owner.</p>
+    <div id="adminReports" class="stack"><p class="muted small">Loading reports…</p></div>
+    <h2 style="margin-top:20px">Members</h2>
+    <div id="adminMembers" class="stack"><p class="muted small">Loading members…</p></div>
+    <h2 style="margin-top:20px">Recent actions</h2>
+    <div id="adminActions" class="stack"><p class="muted small">Loading…</p></div>
+  </div>`;
+}
+
+async function logAction(me, action, targetId, details) {
+  await supabase.from('moderation_actions').insert({
+    actor_id: me.id, action, target_id: targetId || null, details: details || ''
+  });
+}
+
+function memberStatus(m) {
+  if (m.banned) return '<span class="pill alert">Banned</span>';
+  if (m.suspended_until && new Date(m.suspended_until) > new Date())
+    return `<span class="pill alert">Suspended until ${new Date(m.suspended_until).toLocaleDateString()}</span>`;
+  if (m.is_admin) return '<span class="pill green">Admin (owner)</span>';
+  if (m.is_moderator) return '<span class="pill green">Moderator</span>';
+  return '<span class="pill">Member</span>';
+}
+
+export async function renderAdminPanel(root, me) {
+  const reportsEl = root.querySelector('#adminReports');
+  const membersEl = root.querySelector('#adminMembers');
+  const actionsEl = root.querySelector('#adminActions');
+  if (!reportsEl) return;
+
+  const [{ data: reports, error: rErr }, { data: members, error: mErr }, { data: actions }] = await Promise.all([
+    supabase.from('reports').select('*').eq('resolved', false).order('created_at', { ascending: false }).limit(50),
+    supabase.from('profiles')
+      .select('id,username,display_name,is_admin,is_moderator,banned,suspended_until,created_at')
+      .order('created_at', { ascending: true }).limit(200),
+    supabase.from('moderation_actions').select('*').order('created_at', { ascending: false }).limit(20)
+  ]);
+
+  if (rErr || mErr) {
+    reportsEl.innerHTML = '<div class="card err">Admin tables not found yet — run schema-update-safety.txt in Supabase first.</div>';
+    membersEl.innerHTML = '';
+    actionsEl.innerHTML = '';
+    return;
+  }
+
+  const nameOf = id => {
+    const m = (members || []).find(x => x.id === id);
+    return m ? (m.display_name || m.username) : 'a member';
+  };
+
+  reportsEl.innerHTML = '<h2>Open reports</h2>' + (reports && reports.length
+    ? reports.map(r => `<div class="card stack">
+        <div class="row between"><b>${esc(r.kind)} reported</b><span class="small muted">${new Date(r.created_at).toLocaleString()}</span></div>
+        <div class="small">By ${esc(nameOf(r.reporter_id))}${r.reason ? ` — “${esc(r.reason)}”` : ''}</div>
+        <div class="row">
+          <button class="btn sm danger" data-admin="remove-reported" data-kind="${r.kind}" data-item="${r.item_id}" data-report="${r.id}">Remove the ${esc(r.kind)}</button>
+          <button class="btn sm" data-admin="resolve-report" data-report="${r.id}">Dismiss report</button>
+        </div>
+      </div>`).join('')
+    : '<div class="card muted">No open reports. 🎉</div>');
+
+  membersEl.innerHTML = (members || []).map(m => {
+    const isSelf = m.id === me.id;
+    const suspended = m.suspended_until && new Date(m.suspended_until) > new Date();
+    const buttons = [];
+    if (!isSelf && !m.is_admin) {
+      if (suspended) buttons.push(`<button class="btn sm" data-admin="unsuspend" data-id="${m.id}">Unsuspend</button>`);
+      else buttons.push(
+        `<select data-suspend-days="${m.id}" style="width:auto"><option value="1">1 day</option><option value="7" selected>7 days</option><option value="30">30 days</option></select>
+         <button class="btn sm" data-admin="suspend" data-id="${m.id}">Suspend</button>`);
+      if (me.is_admin) {
+        buttons.push(m.banned
+          ? `<button class="btn sm" data-admin="unban" data-id="${m.id}">Unban</button>`
+          : `<button class="btn sm danger" data-admin="ban" data-id="${m.id}">Ban</button>`);
+        buttons.push(m.is_moderator
+          ? `<button class="btn sm" data-admin="demote" data-id="${m.id}">Remove moderator</button>`
+          : `<button class="btn sm" data-admin="promote" data-id="${m.id}">Make moderator</button>`);
+      }
+    }
+    return `<div class="card stack">
+      <div class="row between"><b>${esc(m.display_name || m.username)}</b>${memberStatus(m)}</div>
+      <div class="small muted">@${esc(m.username)} · joined ${new Date(m.created_at).toLocaleDateString()}</div>
+      ${buttons.length ? `<div class="row">${buttons.join('')}</div>` : ''}
+    </div>`;
+  }).join('');
+
+  actionsEl.innerHTML = actions && actions.length
+    ? actions.map(a => `<div class="card small">${esc(nameOf(a.actor_id))} — <b>${esc(a.action)}</b>${a.target_id ? ` · ${esc(nameOf(a.target_id))}` : ''}${a.details ? ` · ${esc(a.details)}` : ''}<div class="muted">${new Date(a.created_at).toLocaleString()}</div></div>`).join('')
+    : '<div class="card muted">No moderation actions yet.</div>';
+
+  root.querySelectorAll('[data-admin]').forEach(b => b.addEventListener('click', async () => {
+    const act = b.dataset.admin;
+    const targetId = b.dataset.id || null;
+    const targetName = targetId ? nameOf(targetId) : '';
+    try {
+      if (act === 'remove-reported') {
+        if (!confirm(`Remove this ${b.dataset.kind}? This cannot be undone.`)) return;
+        const { error } = await supabase.from(KIND_TABLE[b.dataset.kind]).delete().eq('id', b.dataset.item);
+        if (error) throw error;
+        await supabase.from('reports').update({ resolved: true }).eq('id', b.dataset.report);
+        await logAction(me, `removed reported ${b.dataset.kind}`, null, `item ${b.dataset.item}`);
+      } else if (act === 'resolve-report') {
+        const { error } = await supabase.from('reports').update({ resolved: true }).eq('id', b.dataset.report);
+        if (error) throw error;
+        await logAction(me, 'dismissed a report', null, `report ${b.dataset.report}`);
+      } else if (act === 'suspend') {
+        const days = Number(root.querySelector(`[data-suspend-days="${targetId}"]`).value);
+        if (!confirm(`Suspend ${targetName} for ${days} day(s)? They can read but not post.`)) return;
+        const until = new Date(Date.now() + days * 86400000).toISOString();
+        const { error } = await supabase.from('profiles').update({ suspended_until: until }).eq('id', targetId);
+        if (error) throw error;
+        await logAction(me, `suspended for ${days} day(s)`, targetId, `until ${until.slice(0, 10)}`);
+      } else if (act === 'unsuspend') {
+        const { error } = await supabase.from('profiles').update({ suspended_until: null }).eq('id', targetId);
+        if (error) throw error;
+        await logAction(me, 'lifted suspension', targetId, '');
+      } else if (act === 'ban') {
+        if (!confirm(`Ban ${targetName}? They lose all access until you unban them.`)) return;
+        const { error } = await supabase.from('profiles').update({ banned: true }).eq('id', targetId);
+        if (error) throw error;
+        await logAction(me, 'banned', targetId, '');
+      } else if (act === 'unban') {
+        const { error } = await supabase.from('profiles').update({ banned: false }).eq('id', targetId);
+        if (error) throw error;
+        await logAction(me, 'unbanned', targetId, '');
+      } else if (act === 'promote') {
+        if (!confirm(`Make ${targetName} a moderator? They can remove content and suspend members, but cannot ban or promote anyone. You will be emailed about their actions.`)) return;
+        const { error } = await supabase.from('profiles').update({ is_moderator: true }).eq('id', targetId);
+        if (error) throw error;
+        await logAction(me, 'promoted to moderator', targetId, '');
+      } else if (act === 'demote') {
+        const { error } = await supabase.from('profiles').update({ is_moderator: false }).eq('id', targetId);
+        if (error) throw error;
+        await logAction(me, 'removed moderator role', targetId, '');
+      }
+      renderAdminPanel(root, me);
+    } catch (err) {
+      alert(err.message || 'That action failed.');
+    }
+  }));
+}

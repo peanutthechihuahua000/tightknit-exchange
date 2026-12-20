@@ -7,6 +7,7 @@ import { boardViewHtml, renderPosts, wireBoardForm, wireBoardActions } from './b
 import { alertsViewHtml, renderAlerts, newAlertFormHtml, wireNewAlertForm, wireAlertActions } from './alerts.js';
 import { jobsViewHtml, renderJobs, newJobFormHtml, wireNewJobForm } from './jobs.js';
 import { adBannerHtml, renderQueuedAds } from './ads.js';
+import { adminPanelHtml, renderAdminPanel } from './admin.js';
 
 let session = null;
 let profile = null;
@@ -220,7 +221,9 @@ async function renderTab(){
     await renderAlerts(content, session.user.id, !!(profile && (profile.is_admin || profile.is_moderator)));
     wireAlertActions(content, ()=>renderTab());
   } else if(tab === 'profile'){
-    content.innerHTML = profileEditHtml(profile);
+    const canModerate = !!(profile.is_admin || profile.is_moderator);
+    content.innerHTML = profileEditHtml(profile) + (canModerate ? adminPanelHtml(profile) : '');
+    if(canModerate) renderAdminPanel(content, profile);
     wireProfileEdit(content, session.user.id,
       async ()=>{ profile = await getMyProfile(session.user.id); toast('Profile saved.'); renderTab(); },
       ()=>{ session=null; profile=null; tab='map'; render(); }
