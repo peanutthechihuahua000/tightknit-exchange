@@ -82,7 +82,7 @@ export function mapViewHtml(){
         <button class="btn sm" id="saveHomeBtn" type="button" hidden>Save this as my home location</button>
       </div>
       <div class="row" style="gap:8px">
-        <input id="typedLocation" placeholder="City, ZIP, or address — e.g. Arcadia, FL" style="flex:1">
+        <input id="typedLocation" placeholder="City, ZIP, or address" style="flex:1">
         <button class="btn sm primary" id="typedLocationBtn" type="button">Go</button>
       </div>
       <div id="locPermBox" hidden>
