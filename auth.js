@@ -14,6 +14,8 @@ export async function getMyProfile(userId){
   const rpc = await supabase.rpc('get_my_profile');
   if(!rpc.error){
     const row = Array.isArray(rpc.data) ? rpc.data[0] : rpc.data;
+    // Safety: never hand back another account's profile.
+    if(row && row.id !== userId) return null;
     return row || null;
   }
   // Fallback until the safety SQL update has been run in Supabase.

@@ -11,6 +11,7 @@ import { adminPanelHtml, renderAdminPanel } from './admin.js';
 
 let session = null;
 let profile = null;
+let profileLoadSeq = 0; // guards against stale profile after account switch
 let tab = 'map';
 let subview = null; // 'new-listing' | 'new-alert' | 'new-job' | null
 let missionOpen = false;
@@ -75,13 +76,24 @@ async function boot(){
 }
 
 async function loadProfileAndRender(){
-  if(session){
-    try{ profile = await getMyProfile(session.user.id); }
-    catch(e){ profile = null; }
-  } else {
-    profile = null;
+  const seq = ++profileLoadSeq;
+  const userId = session ? session.user.id : null;
+  // Account switched (or signed out): never show the previous
+  // account's profile/admin panel while the new one loads.
+  if(!profile || profile.id !== userId) profile = null;
+  if(userId){
+    render(); // loading/setup state, not the old account
+    try{
+      const fresh = await getMyProfile(userId);
+      if(seq !== profileLoadSeq) return; // a newer switch happened
+      // Only accept a profile that belongs to the signed-in user.
+      profile = (fresh && fresh.id === userId) ? fresh : null;
+    }catch(e){
+      if(seq !== profileLoadSeq) return;
+      profile = null;
+    }
   }
-  render();
+  if(seq === profileLoadSeq) render();
 }
 
 async function handleAuthDone(result){
