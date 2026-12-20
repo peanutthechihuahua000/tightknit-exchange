@@ -99,7 +99,7 @@ export function checkContent(text, options = {}) {
   }
   for (const word of PROFANITY) {
     if (containsPhrase(normalized, sq, word)) {
-      return 'Please keep it clean — Tightknit Exchange is a family-friendly, Christian community. Reword that and try again.';
+      return 'Please keep it clean.';
     }
   }
   return null;
