@@ -22,8 +22,8 @@ export function profileEditHtml(p){
       <label class="f" style="flex:1">Profile picture<input id="avatarFile" type="file" accept="image/*"></label></div>
     <div id="avatarCrop" class="stack" style="display:none;align-items:center;gap:6px">
       <canvas id="avatarCanvas" width="240" height="240" style="width:240px;height:240px;border-radius:50%;touch-action:none;cursor:grab;background:var(--surface2)"></canvas>
-      <label class="row small" style="gap:8px;width:240px">Zoom <input id="avatarZoom" type="range" min="0" max="100" step="1" value="0" style="flex:1"></label>
-      <span class="small muted">Drag the picture to position it, zoom to frame it.</span>
+      <span class="small muted">Pinch to zoom, drag to position it.</span>
+      <button class="btn primary" type="button" id="avatarConfirm">Confirm picture</button>
     </div>
     <label class="f">Display name<input name="display_name" maxlength="40" required value="${esc(p.display_name)}"></label>
     <label class="f">Username<input name="username" maxlength="20" required value="${esc(p.username)}"></label>
@@ -83,7 +83,6 @@ export function wireProfileEdit(root, userId, onSaved, onSignOut){
     img.onload = ()=>{
       const box = root.querySelector('#avatarCrop');
       const canvas = root.querySelector('#avatarCanvas');
-      const zoom = root.querySelector('#avatarZoom');
       box.style.display = 'flex';
       let scale = Math.max(240/img.width, 240/img.height);
       let ox = (240 - img.width*scale)/2, oy = (240 - img.height*scale)/2;
@@ -95,18 +94,38 @@ export function wireProfileEdit(root, userId, onSaved, onSignOut){
         const prev = root.querySelector('#avatarPreview');
         if(prev){ prev.src = canvas.toDataURL('image/jpeg', .9); prev.style.visibility='visible'; }
       };
-      zoom.value = 0;
-      zoom.oninput = ()=>{
-        const base = Math.max(240/img.width, 240/img.height);
-        const cx = (120-ox)/scale, cy = (120-oy)/scale;
-        scale = base * (1 + (Number(zoom.value)/100) * 2);
-        ox = 120 - cx*scale; oy = 120 - cy*scale;
-        draw();
+      const baseScale = Math.max(240/img.width, 240/img.height);
+      const pointers = new Map();
+      let pinchDist = null, drag = null;
+      canvas.onpointerdown = e=>{
+        canvas.setPointerCapture(e.pointerId);
+        pointers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+        if(pointers.size === 1) drag = {x:e.clientX, y:e.clientY, ox, oy};
+        if(pointers.size === 2){
+          const [a,b] = [...pointers.values()];
+          pinchDist = Math.hypot(a.x-b.x, a.y-b.y);
+          drag = null;
+        }
       };
-      let drag = null;
-      canvas.onpointerdown = e=>{ drag = {x:e.clientX, y:e.clientY, ox, oy}; canvas.setPointerCapture(e.pointerId); };
-      canvas.onpointermove = e=>{ if(!drag) return; ox = drag.ox + (e.clientX-drag.x); oy = drag.oy + (e.clientY-drag.y); draw(); };
-      canvas.onpointerup = ()=>{ drag = null; };
+      canvas.onpointermove = e=>{
+        if(!pointers.has(e.pointerId)) return;
+        pointers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+        if(pointers.size === 2 && pinchDist){
+          const [a,b] = [...pointers.values()];
+          const d = Math.hypot(a.x-b.x, a.y-b.y);
+          const cx = (120-ox)/scale, cy = (120-oy)/scale;
+          scale = Math.min(baseScale*4, Math.max(baseScale, scale * (d/pinchDist)));
+          ox = 120 - cx*scale; oy = 120 - cy*scale;
+          pinchDist = d;
+          draw();
+        } else if(drag){
+          ox = drag.ox + (e.clientX-drag.x); oy = drag.oy + (e.clientY-drag.y); draw();
+        }
+      };
+      const endPointer = e=>{ pointers.delete(e.pointerId); pinchDist = null; drag = null; };
+      canvas.onpointerup = endPointer;
+      canvas.onpointercancel = endPointer;
+      root.querySelector('#avatarConfirm').onclick = ()=>{ box.style.display = 'none'; };
       draw();
     };
     img.src = URL.createObjectURL(file);
