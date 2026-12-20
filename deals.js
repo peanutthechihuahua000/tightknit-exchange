@@ -1,0 +1,140 @@
+import { supabase } from './supabaseClient.js';
+import { esc } from './auth.js';
+
+// A "deal" is how the app knows something began and finished:
+//   requested -> (other person accepts) -> active
+//   active -> (either person taps Mark finished) -> awaiting confirmation
+//   awaiting -> (the other person confirms) -> completed
+// Only then does each person get ONE optional rating prompt for the other,
+// in the department they played (seller/buyer, provider/client,
+// employer/employee, driver/client). Nobody has to use this — people can
+// always just contact each other off Tightknit Exchange and skip it.
+
+export async function createDeal({myId, otherId, myRole, otherRole, kind, title}){
+  const {data, error} = await supabase.from('deals').insert({
+    party_a: myId, party_b: otherId, role_a: myRole, role_b: otherRole,
+    kind, title, status: 'requested'
+  }).select().single();
+  if(error) throw error;
+  return data;
+}
+
+export function dealButtonHtml(label, attrs){
+  return `<button class="btn sm primary" data-deal ${attrs}>${label}</button>`;
+}
+
+export function wireDealButtons(root, myId, onDone){
+  root.querySelectorAll('[data-deal]').forEach(b=>b.addEventListener('click', async ()=>{
+    b.disabled = true;
+    try{
+      await createDeal({
+        myId, otherId: b.dataset.other, myRole: b.dataset.myrole,
+        otherRole: b.dataset.otherrole, kind: b.dataset.kind, title: b.dataset.title
+      });
+      b.textContent = 'Requested ✓ — see Me tab';
+      if(onDone) onDone();
+    }catch(err){ b.disabled = false; alert(err.message); }
+  }));
+}
+
+const roleName = r => ({provider:'Provider',client:'Client',buyer:'Buyer',seller:'Seller',driver:'Driver',employer:'Employer',employee:'Employee'}[r]||r);
+
+export async function promptRating(deal, myId){
+  const otherId = deal.party_a === myId ? deal.party_b : deal.party_a;
+  const otherRole = deal.party_a === myId ? deal.role_b : deal.role_a;
+  const {data: prof} = await supabase.from('profiles').select('display_name').eq('id', otherId).single();
+  const name = prof ? prof.display_name : 'your neighbor';
+  return new Promise(resolve=>{
+    const overlay = document.createElement('div');
+    overlay.className = 'ad-gate-overlay';
+    overlay.innerHTML = `<div class="ad-gate-card">
+      <h2>Finished ✓</h2>
+      <p>How was ${esc(name)} as your ${roleName(otherRole).toLowerCase()}?</p>
+      <div data-stars style="font-size:38px;color:#f5b301;cursor:pointer">${[1,2,3,4,5].map(i=>`<span data-star="${i}">★</span>`).join('')}</div>
+      <div class="err" data-err></div>
+      <button class="btn primary" data-save>Save rating</button>
+      <button class="btn" data-skip>Skip</button>
+    </div>`;
+    document.body.appendChild(overlay);
+    let chosen = 5;
+    const els = overlay.querySelectorAll('[data-star]');
+    const paint = ()=>els.forEach(el=>el.style.opacity = Number(el.dataset.star)<=chosen?'1':'.25');
+    paint();
+    els.forEach(el=>el.addEventListener('click', ()=>{ chosen = Number(el.dataset.star); paint(); }));
+    overlay.querySelector('[data-skip]').addEventListener('click', ()=>{ overlay.remove(); resolve(false); });
+    overlay.querySelector('[data-save]').addEventListener('click', async ()=>{
+      const {error} = await supabase.from('ratings').insert({
+        rater_id: myId, ratee_id: otherId, role: otherRole, stars: chosen, deal_id: deal.id
+      });
+      if(error){ overlay.querySelector('[data-err]').textContent = error.message; return; }
+      overlay.remove(); resolve(true);
+    });
+  });
+}
+
+export function myDealsHtml(){
+  return `<div class="wrap"><div class="card stack" id="myDeals"><h2 style="margin:0">My deals</h2><p class="small muted">Loading…</p></div></div>`;
+}
+
+export async function renderMyDeals(root, myId, onChanged){
+  const box = root.querySelector('#myDeals');
+  if(!box) return;
+  const [{data: deals, error}, {data: myRatings}] = await Promise.all([
+    supabase.from('deals').select('*').or(`party_a.eq.${myId},party_b.eq.${myId}`).order('created_at',{ascending:false}).limit(50),
+    supabase.from('ratings').select('deal_id').eq('rater_id', myId)
+  ]);
+  if(error){ box.innerHTML = `<h2 style="margin:0">My deals</h2><p class="err">${esc(error.message)}</p>`; return; }
+  const rated = new Set((myRatings||[]).map(r=>r.deal_id));
+  if(!deals.length){
+    box.innerHTML = `<h2 style="margin:0">My deals</h2><p class="small muted">No deals yet. Request to buy on a listing, hire a provider from their profile, or start a job — when it's finished and both sides confirm, you'll each get one optional rating prompt. Or just contact each other off the app and skip all this.</p>`;
+    return;
+  }
+  const ids = [...new Set(deals.map(d=>d.party_a===myId?d.party_b:d.party_a))];
+  const {data: profs} = await supabase.from('profiles').select('id,display_name').in('id', ids);
+  const names = {}; (profs||[]).forEach(p=>names[p.id]=p.display_name);
+  box.innerHTML = `<h2 style="margin:0">My deals</h2>` + deals.map(d=>{
+    const otherId = d.party_a===myId?d.party_b:d.party_a;
+    const myRole = d.party_a===myId?d.role_a:d.role_b;
+    const iRequested = d.party_a===myId;
+    let actions = '';
+    if(d.status==='requested' && !iRequested)
+      actions = `<button class="btn sm primary" data-deal-act="accept" data-id="${d.id}">Accept — start</button> <button class="btn sm" data-deal-act="decline" data-id="${d.id}">Decline</button>`;
+    else if(d.status==='requested')
+      actions = `<span class="pill">Waiting for ${esc(names[otherId]||'them')} to accept</span> <button class="btn sm" data-deal-act="cancel" data-id="${d.id}">Cancel</button>`;
+    else if(d.status==='active')
+      actions = `<button class="btn sm primary" data-deal-act="finish" data-id="${d.id}">Mark finished</button>`;
+    else if(d.status==='awaiting_confirmation' && d.finished_by!==myId)
+      actions = `<button class="btn sm primary" data-deal-act="confirm" data-id="${d.id}">Confirm finished</button>`;
+    else if(d.status==='awaiting_confirmation')
+      actions = `<span class="pill">Waiting for ${esc(names[otherId]||'them')} to confirm it's finished</span>`;
+    else if(d.status==='completed' && !rated.has(d.id))
+      actions = `<button class="btn sm primary" data-deal-act="rate" data-id="${d.id}">Rate ${esc(names[otherId]||'them')}</button> <button class="btn sm" data-deal-act="skip-rate" data-id="${d.id}">Skip</button>`;
+    return `<div class="card stack" style="gap:4px">
+      <div class="row between"><b>${esc(d.title)}</b><span class="pill">${esc(d.status.replace(/_/g,' '))}</span></div>
+      <div class="small muted">With ${esc(names[otherId]||'a neighbor')} · you are the ${roleName(myRole).toLowerCase()}</div>
+      ${actions?`<div class="row" style="gap:6px;flex-wrap:wrap">${actions}</div>`:''}
+    </div>`;
+  }).join('');
+  box.querySelectorAll('[data-deal-act]').forEach(b=>b.addEventListener('click', async ()=>{
+    const deal = deals.find(d=>d.id===b.dataset.id);
+    const act = b.dataset.dealAct;
+    b.disabled = true;
+    try{
+      if(act==='accept') await supabase.from('deals').update({status:'active'}).eq('id', deal.id);
+      else if(act==='decline' || act==='cancel') await supabase.from('deals').update({status:'cancelled'}).eq('id', deal.id);
+      else if(act==='finish') await supabase.from('deals').update({status:'awaiting_confirmation', finished_by:myId}).eq('id', deal.id);
+      else if(act==='confirm'){
+        await supabase.from('deals').update({status:'completed'}).eq('id', deal.id);
+        deal.status = 'completed';
+        await promptRating(deal, myId);
+      }
+      else if(act==='rate') await promptRating(deal, myId);
+      else if(act==='skip-rate'){
+        // Record a skip by hiding locally; rating stays available via Rate until used.
+        b.closest('.card').querySelector('[data-deal-act=rate]').remove(); b.remove(); return;
+      }
+      await renderMyDeals(root, myId, onChanged);
+      if(onChanged) onChanged();
+    }catch(err){ alert(err.message); b.disabled = false; }
+  }));
+}

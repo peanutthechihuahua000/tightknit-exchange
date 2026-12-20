@@ -3,6 +3,7 @@ import { esc } from './auth.js';
 import { checkFields } from './moderation.js';
 import { reportButtonHtml, wireReportButtons } from './reports.js';
 import { getContacts } from './contacts.js';
+import { wireDealButtons } from './deals.js';
 
 export const JOB_CATEGORIES = ['General labor','Delivery & driving','Childcare','Pet care','Yard & outdoor','Cleaning','Repair & handy','Tutoring','Moving & hauling','Other'];
 
@@ -46,6 +47,7 @@ export async function renderJobs(root, myId, canModerate=false){
           ${owner.phone?`<div>📞 ${esc(owner.phone)}</div>`:''}
           ${owner.contact_email?`<div>✉️ ${esc(owner.contact_email)}</div>`:''}
           ${!owner.phone && !owner.contact_email ? '<div class="muted">No contact info on file yet for this neighbor.</div>':''}
+          <button class="btn sm primary" data-deal data-other="${j.owner_id}" data-myrole="employee" data-otherrole="employer" data-kind="job" data-title="Job: ${esc(j.title)}">Start job in app</button>
         </div>`;
       } else if(myApp.status === 'declined'){
         applySection = `<p class="small muted">You applied — the poster went with someone else.</p>`;
@@ -72,6 +74,7 @@ export async function renderJobs(root, myId, canModerate=false){
   }).join('');
 
   wireReportButtons(root);
+  wireDealButtons(root, myId);
   root.querySelectorAll('[data-act=job-toggle-applicants]').forEach(b=>b.addEventListener('click', async ()=>{
     const box = root.querySelector(`#applicants-${b.dataset.id}`);
     box.hidden = !box.hidden;

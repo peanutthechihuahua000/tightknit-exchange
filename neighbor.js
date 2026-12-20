@@ -1,13 +1,14 @@
 import { supabase } from './supabaseClient.js';
 import { esc } from './auth.js';
 import { getContacts } from './contacts.js';
+import { wireDealButtons } from './deals.js';
 
 // Ratings are per role: the same person can be a 5-star buyer and a
 // 3-star driver. A role only appears once someone has rated them in it;
 // before that they show the starting 5 stars with (0).
 export const RATING_ROLES = [
-  ['buyer','Buyer'],['seller','Seller'],['driver','Driver'],
-  ['service','Service provider'],['customer','Customer'],
+  ['provider','Provider'],['client','Client'],['buyer','Buyer'],
+  ['seller','Seller'],['driver','Driver'],
   ['employer','Employer'],['employee','Employee']
 ];
 const roleLabel = r => (RATING_ROLES.find(x=>x[0]===r)||[r,r])[1];
@@ -37,12 +38,17 @@ export function ratingsSummaryHtml(byRole){
   // always optional, so an unrated department simply doesn't show.
   let total = 0, count = 0;
   for(const r of Object.keys(byRole)){ total += byRole[r].sum; count += byRole[r].count; }
-  const overall = `<div class="row between"><b>Overall</b><span>${starsHtml(count ? total/count : 5, count)}</span></div>`;
   const roles = RATING_ROLES.map(([r])=>r).filter(r=>byRole[r]);
-  return overall + roles.map(r=>{
-    const s = byRole[r];
-    return `<div class="row between"><span>${roleLabel(r)}</span><span>${starsHtml(s.sum/s.count, s.count)}</span></div>`;
-  }).join('');
+  const overall = `Overall ${starsHtml(count ? total/count : 5, count)}`;
+  if(!roles.length) return `<div>${overall}</div>`;
+  // Only overall shows at first; tapping it drops down the departments.
+  return `<details class="ratings-drop">
+    <summary style="cursor:pointer;list-style:none">${overall} <span class="small muted">▾</span></summary>
+    ${roles.map(r=>{
+      const s = byRole[r];
+      return `<div class="small" style="margin-left:14px">${roleLabel(r)} ${starsHtml(s.sum/s.count, s.count)}</div>`;
+    }).join('')}
+  </details>`;
 }
 
 // Full neighbor profile sheet: contact (when the database releases it),
@@ -67,14 +73,10 @@ export async function openNeighborProfile(n, myId){
     <div data-ratings class="stack" style="gap:2px">Loading…</div>
     <h3 style="margin:10px 0 4px">Public activity</h3>
     <div data-activity class="stack" style="gap:4px">Loading…</div>
-    ${n.id!==myId?`<h3 style="margin:12px 0 4px">Rate ${esc(n.display_name)}</h3>
-    <p class="small muted">After buying, selling, a delivery, a service, or a job together. Rating is optional. One rating per department — you can update it anytime.</p>
-    <div class="row" style="gap:6px;flex-wrap:wrap">
-      <select data-role>${RATING_ROLES.map(([v,l])=>`<option value="${v}">As a ${l.toLowerCase()}</option>`).join('')}</select>
-      <span data-stars style="font-size:26px;color:#f5b301;cursor:pointer">${[1,2,3,4,5].map(i=>`<span data-star="${i}">★</span>`).join('')}</span>
-    </div>
-    <div class="err" data-rate-err></div>
-    <button class="btn primary" data-rate>Save rating</button>`:''}
+    ${n.id!==myId?`<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:10px">
+      ${(n.professions||[]).length?`<button class="btn sm primary" data-deal data-other="${n.id}" data-myrole="client" data-otherrole="provider" data-kind="service" data-title="Service from ${esc(n.display_name)}">Hire / request service</button>`:''}
+      ${n.delivery_driver?`<button class="btn sm primary" data-deal data-other="${n.id}" data-myrole="client" data-otherrole="driver" data-kind="delivery" data-title="Delivery by ${esc(n.display_name)}">Request delivery</button>`:''}
+    </div>`:''}
   </div>`;
   document.body.appendChild(overlay);
   overlay.querySelector('[data-close]').addEventListener('click', ()=>overlay.remove());
@@ -100,21 +102,5 @@ export async function openNeighborProfile(n, myId){
     ? act.map(a=>`<div class="small">${a}</div>`).join('')
     : '<div class="small muted">Nothing public yet.</div>';
 
-  if(n.id!==myId){
-    let chosen = 5;
-    const starEls = overlay.querySelectorAll('[data-star]');
-    const paint = ()=>starEls.forEach(el=>el.style.opacity = Number(el.dataset.star)<=chosen ? '1' : '.25');
-    paint();
-    starEls.forEach(el=>el.addEventListener('click', ()=>{ chosen = Number(el.dataset.star); paint(); }));
-    overlay.querySelector('[data-rate]').addEventListener('click', async ()=>{
-      const role = overlay.querySelector('[data-role]').value;
-      const {error} = await supabase.from('ratings')
-        .upsert({rater_id:myId, ratee_id:n.id, role, stars:chosen}, {onConflict:'rater_id,ratee_id,role'});
-      const errBox = overlay.querySelector('[data-rate-err]');
-      if(error){ errBox.textContent = error.message; return; }
-      errBox.style.color = 'var(--green, green)';
-      errBox.textContent = 'Rating saved. Thank you!';
-      overlay.querySelector('[data-ratings]').innerHTML = ratingsSummaryHtml(await fetchRatings(n.id));
-    });
-  }
+  wireDealButtons(overlay, myId);
 }

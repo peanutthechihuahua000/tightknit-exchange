@@ -4,6 +4,7 @@ import { checkFields } from './moderation.js';
 import { reportButtonHtml, wireReportButtons } from './reports.js';
 import { getContacts } from './contacts.js';
 import { showAdGate } from './ads.js';
+import { wireDealButtons } from './deals.js';
 
 const FREE_PHOTOS = 5;
 const MAX_PHOTOS = 10;
@@ -56,7 +57,7 @@ export async function renderListings(root, myId, canModerate=false){
           <button class="btn sm danger" data-act="delete-listing" data-id="${l.id}">Delete</button>
         </div>`
         :`<div class="small">Contact ${esc(seller.display_name||'the seller')}: ${esc(seller.phone||'no phone')} · ${esc(seller.contact_email||'no email')}</div>
-          <div class="row">${reportButtonHtml('listing', l.id)}${canModerate?`<button class="btn sm danger" data-act="delete-listing" data-id="${l.id}">Remove (admin)</button>`:''}</div>`}
+          <div class="row">${!l.sold?`<button class="btn sm primary" data-deal data-other="${l.owner_id}" data-myrole="buyer" data-otherrole="seller" data-kind="sale" data-title="Buy: ${esc(l.title)}">Request to buy</button>`:''}${reportButtonHtml('listing', l.id)}${canModerate?`<button class="btn sm danger" data-act="delete-listing" data-id="${l.id}">Remove (admin)</button>`:''}</div>`}
     </div>`;
   }).join('');
 }
@@ -168,8 +169,9 @@ export function wireNewListingForm(root, userId, onDone){
   });
 }
 
-export async function wireListingActions(root, onChanged){
+export async function wireListingActions(root, onChanged, myId){
   wireReportButtons(root);
+  if(myId) wireDealButtons(root, myId);
   root.querySelectorAll('[data-act=toggle-sold]').forEach(b=>b.addEventListener('click', async ()=>{
     await supabase.from('listings').update({sold: b.dataset.sold!=='true'}).eq('id', b.dataset.id);
     onChanged();

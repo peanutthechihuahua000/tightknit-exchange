@@ -8,6 +8,7 @@ import { alertsViewHtml, renderAlerts, newAlertFormHtml, wireNewAlertForm, wireA
 import { jobsViewHtml, renderJobs, newJobFormHtml, wireNewJobForm } from './jobs.js';
 import { adBannerHtml, renderQueuedAds, showAdGate } from './ads.js';
 import { adminPanelHtml, renderAdminPanel } from './admin.js';
+import { myDealsHtml, renderMyDeals } from './deals.js';
 
 let session = null;
 let profile = null;
@@ -254,7 +255,7 @@ async function renderTab(){
     content.innerHTML = marketViewHtml();
     content.querySelector('[data-act=new-listing]').addEventListener('click', ()=>{ subview='new-listing'; renderTab(); });
     await renderListings(content, session.user.id, !!(profile && (profile.is_admin || profile.is_moderator)));
-    await wireListingActions(content, ()=>renderTab());
+    await wireListingActions(content, ()=>renderTab(), session.user.id);
   } else if(tab === 'board'){
     content.innerHTML = boardViewHtml();
     wireBoardForm(content, session.user.id, ()=>renderTab());
@@ -271,7 +272,8 @@ async function renderTab(){
     wireAlertActions(content, ()=>renderTab());
   } else if(tab === 'profile'){
     const canModerate = !!(profile.is_admin || profile.is_moderator);
-    content.innerHTML = profileEditHtml(profile) + (canModerate ? adminPanelHtml(profile) : '');
+    content.innerHTML = profileEditHtml(profile) + myDealsHtml() + (canModerate ? adminPanelHtml(profile) : '');
+    renderMyDeals(content, session.user.id);
     if(canModerate) renderAdminPanel(content, profile);
     wireProfileEdit(content, session.user.id,
       async ()=>{ profile = await getMyProfile(session.user.id); toast('Profile saved.'); renderTab(); },
