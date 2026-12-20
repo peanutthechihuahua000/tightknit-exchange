@@ -10,7 +10,7 @@ function adsConfigured(slot){
 }
 
 function adUnitHtml(slot){
-  return `<ins class="adsbygoogle" style="display:block"
+  return `<ins class="adsbygoogle" style="display:block;max-height:90px;overflow:hidden"
     data-ad-client="${ADSENSE_CLIENT}"
     data-ad-slot="${slot}"
     data-ad-format="auto"
@@ -21,7 +21,9 @@ export function adBannerHtml(){
   if(!adsConfigured(ADSENSE_SLOT_BANNER)){
     return `<div class="ad-banner"><div class="ad-placeholder">This space is reserved for a local sponsor.</div></div>`;
   }
-  return `<div class="ad-banner">${adUnitHtml(ADSENSE_SLOT_BANNER)}</div>`;
+  // Show the sponsor placeholder until Google actually fills the unit,
+  // so an unfilled/pending-approval banner never leaves a tall blank gap.
+  return `<div class="ad-banner"><div class="ad-placeholder" data-ad-waiting>This space is reserved for a local sponsor.</div><div data-ad-wrap hidden>${adUnitHtml(ADSENSE_SLOT_BANNER)}</div></div>`;
 }
 
 let scriptPromise = null;
@@ -48,8 +50,26 @@ export async function renderQueuedAds(root){
   if(!units.length) return;
   try{
     await loadAdSenseScript();
-    units.forEach(()=>{
+    units.forEach(unit=>{
       try{ (window.adsbygoogle = window.adsbygoogle || []).push({}); }catch(e){ /* one bad unit shouldn't break the page */ }
+      // Swap placeholder -> real ad only when Google fills the unit.
+      const banner = unit.closest('.ad-banner');
+      if(!banner) return;
+      const check = () => {
+        if(unit.getAttribute('data-ad-status') === 'filled'){
+          const wrap = banner.querySelector('[data-ad-wrap]');
+          const waiting = banner.querySelector('[data-ad-waiting]');
+          if(wrap) wrap.hidden = false;
+          if(waiting) waiting.remove();
+          return true;
+        }
+        return false;
+      };
+      if(!check()){
+        const obs = new MutationObserver(()=>{ if(check()) obs.disconnect(); });
+        obs.observe(unit, {attributes:true, attributeFilter:['data-ad-status']});
+        setTimeout(()=>obs.disconnect(), 30000);
+      }
     });
   }catch(e){
     // Ad script blocked or offline — leave the space empty, app keeps working.
