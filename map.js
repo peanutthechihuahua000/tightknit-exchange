@@ -79,6 +79,19 @@ export function mapViewHtml(){
         </div>
       </div>
     </div>
+    <div class="card stack" style="margin-top:10px;gap:8px">
+      <b>Browse location</b>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <button class="btn sm" id="useCurrentBtn" type="button">📍 Use my current location</button>
+        <button class="btn sm" id="useHomeBtn" type="button">🏠 Home</button>
+        <button class="btn sm" id="saveHomeBtn" type="button" hidden>Save this as my home location</button>
+      </div>
+      <div class="row" style="gap:8px">
+        <input id="typedLocation" placeholder="City, ZIP, or address — e.g. Arcadia, FL" style="flex:1">
+        <button class="btn sm primary" id="typedLocationBtn" type="button">Go</button>
+      </div>
+      <span class="small muted">Browsing somewhere else doesn't move your pin. Your pin stays at your saved home location.</span>
+    </div>
     <p class="small muted" id="mapHint"></p>
     <h2 id="neighborCount" style="margin-top:18px"></h2>
     <div id="neighborList" class="stack"></div>
@@ -91,6 +104,10 @@ export async function initMap(root, me, onProfileUpdated){
   showPinToggle.checked = !!me.show_pin;
   showPinToggle.addEventListener('change', async e=>{
     await supabase.from('profiles').update({show_pin:e.target.checked}).eq('id', me.id);
+    me.show_pin = e.target.checked;
+    if(e.target.checked && (!me.lat || !me.lng)){
+      mapHint.textContent = 'Pin is on, but we need your location first — tap "Use my current location" below, or type your city/ZIP and save it as home.';
+    }
     onProfileUpdated();
   });
 
@@ -100,8 +117,9 @@ export async function initMap(root, me, onProfileUpdated){
   radiusSlider.value = radiusMiles;
   radiusLabel.textContent = radiusMiles + ' mi';
 
-  let center = (me.lat && me.lng) ? [me.lat, me.lng] : DEFAULT_CENTER;
-  const map = L.map(root.querySelector('#map')).setView(center, me.lat?11:4);
+  let homeCenter = (me.lat && me.lng) ? [me.lat, me.lng] : null;
+  let center = homeCenter || DEFAULT_CENTER;
+  const map = L.map(root.querySelector('#map')).setView(center, homeCenter?11:4);
 
   // Plain OpenStreetMap tiles — free, no API key, never goes down behind a paywall.
   // Dark mode is done with a CSS filter on the tile layer itself (below), not a
@@ -113,14 +131,52 @@ export async function initMap(root, me, onProfileUpdated){
 
   let radiusCircle = L.circle(center, {radius: radiusMiles*MILES_TO_METERS, color:'#2563eb', fillColor:'#2563eb', fillOpacity:.08}).addTo(map);
 
-  const meMarker = L.marker(center, {draggable:true, title:'You', icon: pinIcon('me')}).addTo(map).bindPopup('You (drag to correct your location)');
-  meMarker.on('dragend', async ()=>{
-    const {lat,lng} = meMarker.getLatLng();
-    mapHint.textContent = 'Saving your location…';
-    await supabase.from('profiles').update({lat,lng}).eq('id', me.id);
-    center = [lat,lng];
+  // Your pin is NOT draggable — it sits at your saved home location.
+  // Change it only via the Browse location controls under the map.
+  const meMarker = L.marker(center, {draggable:false, title:'You', icon: pinIcon('me')}).addTo(map).bindPopup('You');
+  const saveHomeBtn = root.querySelector('#saveHomeBtn');
+  function setBrowseCenter(lat, lng, label){
+    center = [lat, lng];
+    map.setView(center, 11);
     radiusCircle.setLatLng(center);
-    mapHint.textContent = 'Location updated.';
+    meMarker.setLatLng(center);
+    const isHome = homeCenter && Math.abs(homeCenter[0]-lat)<1e-9 && Math.abs(homeCenter[1]-lng)<1e-9;
+    saveHomeBtn.hidden = !!isHome;
+    if(label) mapHint.textContent = label;
+    loadNeighbors();
+  }
+  root.querySelector('#useHomeBtn').addEventListener('click', ()=>{
+    if(homeCenter) setBrowseCenter(homeCenter[0], homeCenter[1], 'Showing neighbors near home.');
+    else mapHint.textContent = 'No home location saved yet — use current location or type your city/ZIP, then save it as home.';
+  });
+  root.querySelector('#useCurrentBtn').addEventListener('click', ()=>{
+    if(!navigator.geolocation){ mapHint.textContent = 'This browser does not support location.'; return; }
+    mapHint.textContent = 'Finding your current location…';
+    navigator.geolocation.getCurrentPosition(pos=>{
+      setBrowseCenter(pos.coords.latitude, pos.coords.longitude, 'Showing neighbors near where you are now. Tap "Save this as my home location" if this is home.');
+    }, ()=>{ mapHint.textContent = 'Could not get your location — check location permission, or type a city/ZIP below.'; });
+  });
+  async function goTypedLocation(){
+    const q = root.querySelector('#typedLocation').value.trim();
+    if(!q) return;
+    mapHint.textContent = 'Looking up ' + q + '…';
+    try{
+      const res = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q));
+      const hits = await res.json();
+      if(!hits.length){ mapHint.textContent = 'Could not find that place — try city + state, or a ZIP code.'; return; }
+      setBrowseCenter(parseFloat(hits[0].lat), parseFloat(hits[0].lon), 'Showing neighbors near ' + hits[0].display_name.split(',').slice(0,2).join(',') + '.');
+    }catch(e){ mapHint.textContent = 'Location lookup failed — check your connection and try again.'; }
+  }
+  root.querySelector('#typedLocationBtn').addEventListener('click', goTypedLocation);
+  root.querySelector('#typedLocation').addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); goTypedLocation(); } });
+  saveHomeBtn.addEventListener('click', async ()=>{
+    const [lat,lng] = center;
+    const {error} = await supabase.from('profiles').update({lat,lng}).eq('id', me.id);
+    if(error){ mapHint.textContent = 'Could not save home location: ' + error.message; return; }
+    homeCenter = [lat,lng]; me.lat = lat; me.lng = lng;
+    saveHomeBtn.hidden = true;
+    mapHint.textContent = 'Home location saved.' + (me.show_pin ? ' Your pin now shows here.' : ' Turn on "Show my pin" when you want neighbors to see it.');
+    onProfileUpdated();
     loadNeighbors();
   });
 
@@ -136,23 +192,19 @@ export async function initMap(root, me, onProfileUpdated){
     }, 500);
   });
 
-  if(!me.lat || !me.lng){
+  if(!homeCenter){
     if(navigator.geolocation){
       mapHint.textContent = 'Finding your location…';
       navigator.geolocation.getCurrentPosition(async pos=>{
         const lat = pos.coords.latitude, lng = pos.coords.longitude;
-        center = [lat,lng];
-        map.setView(center, 11);
-        meMarker.setLatLng(center);
-        radiusCircle.setLatLng(center);
+        homeCenter = [lat,lng]; me.lat = lat; me.lng = lng;
         await supabase.from('profiles').update({lat,lng}).eq('id', me.id);
-        mapHint.textContent = 'Drag the pin anytime to correct it.';
-        loadNeighbors();
+        setBrowseCenter(lat, lng, 'Location saved as home. Use the controls under the map to browse somewhere else.');
       }, ()=>{
-        mapHint.textContent = 'Could not get your location — drag the pin to set it manually.';
+        mapHint.textContent = 'Could not get your location — type your city or ZIP under the map, then save it as home.';
       });
     }else{
-      mapHint.textContent = 'Your browser does not support location — drag the pin to set it manually.';
+      mapHint.textContent = 'Type your city or ZIP under the map, then save it as home.';
     }
   }
 
@@ -183,7 +235,7 @@ export async function initMap(root, me, onProfileUpdated){
     // Fallback until the safety SQL update has been run in Supabase.
     const {data: neighbors, error} = await supabase.from('profiles')
       .select('id,display_name,professions,delivery_driver,price_from,lat,lng,show_pin')
-      .eq('show_pin', true).not('lat','is', null).neq('id', me.id);
+      .not('lat','is', null).neq('id', me.id);
     if(error || !neighbors){ allNeighbors = []; renderList(); return; }
     allNeighbors = neighbors
       .map(n=>({ ...n, distance: milesBetween(center[0], center[1], n.lat, n.lng) }))
@@ -216,6 +268,7 @@ export async function initMap(root, me, onProfileUpdated){
     }
 
     list.forEach(n=>{
+      if(!n.show_pin || n.lat==null || n.lng==null) return; // in list, no pin
       const [jl, jg] = [n.lat, n.lng]; // already approximate from the server
       const profLine = (n.professions||[]).map(p=>esc(p.profession)).join(', ');
       const kind = (n.delivery_driver || (n.professions||[]).length) ? 'services' : 'neighbor';
@@ -229,7 +282,7 @@ export async function initMap(root, me, onProfileUpdated){
       const priceLine = n.price_from!=null ? `Starting at $${n.price_from}` : '';
       return `<div class="card row between">
         <div><b>${esc(n.display_name)}</b>${(n.delivery_driver||profLine||priceLine)?`<div class="small muted">${[profLine, n.delivery_driver?'Delivers':'', priceLine].filter(Boolean).join(' · ')}</div>`:'<div class="small muted">Neighbor</div>'}</div>
-        <span class="small muted">${n.distance.toFixed(1)} mi</span>
+        <span class="small muted">${n.distance.toFixed(1)} mi${n.show_pin?'':' · pin hidden'}</span>
       </div>`;
     }).join('') : '<div class="card muted">No neighbors in range yet.</div>';
   }
