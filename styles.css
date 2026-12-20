@@ -80,7 +80,7 @@ nav.tabs button{display:flex;flex-direction:column;align-items:center}
 .ad-gate-card .btn{width:100%;margin-top:6px}
 .search-wrap{position:relative;display:flex;align-items:center}
 .search-wrap .search-ic{position:absolute;left:11px;width:16px;height:16px;color:var(--muted);pointer-events:none}
-.search-wrap input{padding-left:34px}
+.search-wrap input{padding-left:38px !important}
 .map-pin-wrap{background:transparent;border:none}
 .map-pin{width:34px;height:34px}
 .pin-shape{width:34px;height:34px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);display:flex;align-items:center;justify-content:center;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}

@@ -85,7 +85,6 @@ export function mapViewHtml(){
         <input id="typedLocation" placeholder="City, ZIP, or address — e.g. Arcadia, FL" style="flex:1">
         <button class="btn sm primary" id="typedLocationBtn" type="button">Go</button>
       </div>
-      <span class="small muted">Browsing somewhere else doesn't move your pin. Your pin stays at your saved home location. Neighbors only ever see an approximate pin (shifted a few hundred meters), never your exact spot.</span>
       <div id="locPermBox" hidden>
         <p class="small" style="margin:4px 0">Location is off for this site, so the map can't center on you automatically.</p>
         <button class="btn sm primary" id="locPermBtn" type="button">Allow location</button>
@@ -323,7 +322,7 @@ export async function initMap(root, me, onProfileUpdated){
       const priceLine = n.price_from!=null ? `Starting at $${n.price_from}` : '';
       return `<div class="card row between">
         <div><b>${esc(n.display_name)}</b>${(n.delivery_driver||profLine||priceLine)?`<div class="small muted">${[profLine, n.delivery_driver?'Delivers':'', priceLine].filter(Boolean).join(' · ')}</div>`:'<div class="small muted">Neighbor</div>'}</div>
-        <span class="small muted">${n.distance.toFixed(1)} mi${n.show_pin?'':' · pin hidden'}</span>
+        ${n.show_pin?`<span class="small muted">${n.distance.toFixed(1)} mi</span>`:'<span class="small muted">pin hidden</span>'}
       </div>`;
     }).join('') : '<div class="card muted">No neighbors in range yet.</div>';
   }
