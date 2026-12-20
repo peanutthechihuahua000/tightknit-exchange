@@ -161,7 +161,6 @@ function missionCardHtml(){
         <div class="help-btns">
           <a class="btn sm" href="https://cash.app/$LOTWI1" target="_blank" rel="noopener">Cash App $LOTWI1</a>
           <a class="btn sm" href="https://venmo.com/u/LOTWI" target="_blank" rel="noopener">Venmo @LOTWI</a>
-          <button class="btn sm" data-act="help-copy-give">Copy giving info</button>
         </div>
       </div>
     </div>` : ''}
@@ -206,13 +205,6 @@ function wireMissionCard(){
   if(giveBtn) giveBtn.addEventListener('click', ()=>{
     const box = document.getElementById('giveOptions');
     if(box) box.hidden = !box.hidden;
-  });
-  const copyBtn = document.querySelector('[data-act=help-copy-give]');
-  if(copyBtn) copyBtn.addEventListener('click', async ()=>{
-    try{
-      await navigator.clipboard.writeText('Support Tightknit Exchange / Light of the World Initiative — Cash App $LOTWI1 or Venmo @LOTWI');
-      toast('Giving info copied!');
-    }catch(e){ toast('Cash App $LOTWI1 · Venmo @LOTWI'); }
   });
 }
 
