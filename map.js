@@ -196,7 +196,6 @@ export async function initMap(root, me, onProfileUpdated){
     radiusSlider.value = radiusMiles;
     paintRadius();
     radiusCircle.setRadius(radiusMiles*MILES_TO_METERS);
-    if(fit) map.fitBounds(radiusCircle.getBounds(), {padding:[24,24], animate:false});
     clearTimeout(saveTimer);
     saveTimer = setTimeout(async ()=>{
       await supabase.from('profiles').update({radius_miles: radiusMiles}).eq('id', me.id);
@@ -215,14 +214,14 @@ export async function initMap(root, me, onProfileUpdated){
     if(!radiusDrag) return;
     const steps = Math.round((e.clientX - radiusDrag.x) / 28);
     const next = Math.max(5, Math.min(100, radiusDrag.start + steps*5));
-    if(next !== radiusMiles){ radiusMiles = next; applyRadius(true); }
+    if(next !== radiusMiles){ radiusMiles = next; applyRadius(false); }
   });
   const endRadiusDrag = ()=>{ radiusDrag = null; };
   radiusSlider.addEventListener('pointerup', endRadiusDrag);
   radiusSlider.addEventListener('pointercancel', endRadiusDrag);
   radiusSlider.addEventListener('keydown', e=>{
-    if(e.key==='ArrowRight' || e.key==='ArrowUp'){ radiusMiles = Math.min(100, radiusMiles+5); applyRadius(true); e.preventDefault(); }
-    if(e.key==='ArrowLeft' || e.key==='ArrowDown'){ radiusMiles = Math.max(5, radiusMiles-5); applyRadius(true); e.preventDefault(); }
+    if(e.key==='ArrowRight' || e.key==='ArrowUp'){ radiusMiles = Math.min(100, radiusMiles+5); applyRadius(false); e.preventDefault(); }
+    if(e.key==='ArrowLeft' || e.key==='ArrowDown'){ radiusMiles = Math.max(5, radiusMiles-5); applyRadius(false); e.preventDefault(); }
   });
 
   // Default browse center = where you are now (approximate is fine).
