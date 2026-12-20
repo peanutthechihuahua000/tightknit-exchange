@@ -35,7 +35,7 @@ export function authGateHtml(mode, errorMsg){
     ${isForgot?`<label class="f">Email<input name="email" type="email" required autocomplete="email"></label>`:''}
     ${(isSignin||isSignup||isReset)?`<label class="f">${isReset?'New password':'Password'}<input name="password" type="password" required minlength="8" autocomplete="${isSignin?'current-password':'new-password'}"></label>`:''}
     ${(isSignup||isReset)?`<label class="f">Confirm password<input name="password2" type="password" required minlength="8" autocomplete="new-password"></label>`:''}
-    ${isSignup?`<label class="row small"><input type="checkbox" name="tos" required> I agree to the Terms of Service</label>`:''}
+    ${isSignup?`<label class="row small"><input type="checkbox" name="tos" required> <span>I agree to the <a href="/terms.html" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a></span></label>`:''}
     ${(isSignin||isSignup||isReset)?`<label class="row small"><input type="checkbox" id="showPw"> Show password</label>`:''}
     <div class="err">${errorMsg?esc(errorMsg):''}</div>
     <button class="btn primary" type="submit">${title}</button>
@@ -44,6 +44,7 @@ export function authGateHtml(mode, errorMsg){
     <p class="small muted center"><button type="button" class="link-btn" data-nav="forgot">Forgot password?</button></p>`:''}
   ${isSignup?`<p class="small muted center">Already have an account? <button type="button" class="link-btn" data-nav="signin">Sign in</button></p>`:''}
   ${isForgot?`<p class="small muted center"><button type="button" class="link-btn" data-nav="signin">Back to sign in</button></p>`:''}
+  <p class="small muted center" style="margin-top:18px"><a href="/about.html">About</a> · <a href="/privacy.html">Privacy Policy</a> · <a href="/terms.html">Terms of Service</a> · <a href="/contact.html">Contact</a></p>
   </div>`;
 }
 
