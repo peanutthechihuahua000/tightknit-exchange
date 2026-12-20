@@ -1,0 +1,261 @@
+import { supabase } from './supabaseClient.js';
+import { esc } from './auth.js';
+
+const MILES_TO_METERS = 1609.34;
+const DEFAULT_CENTER = [39.8283, -98.5795]; // center of the US, used only if we truly have no location yet
+const isDark = () => window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+
+// Deterministically jitter a lat/lng a small, fixed distance (150-400m) in a
+// fixed direction derived from the user's id, so the map never shows anyone's
+// exact coordinates — matches the "approximate pin, never exact" rule.
+function jitter(lat, lng, id){
+  let h = 0; for(const c of id) h = (h*31 + c.charCodeAt(0)) >>> 0;
+  const angle = (h % 360) * Math.PI/180;
+  const dist = 150 + (h % 250); // meters
+  const dLat = (dist * Math.cos(angle)) / 111320;
+  const dLng = (dist * Math.sin(angle)) / (111320 * Math.cos(lat*Math.PI/180));
+  return [lat + dLat, lng + dLng];
+}
+
+function milesBetween(lat1, lng1, lat2, lng2){
+  const R = 3958.8;
+  const toRad = d => d * Math.PI / 180;
+  const dLat = toRad(lat2-lat1), dLng = toRad(lng2-lng1);
+  const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLng/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+const ICON_DOLLAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>';
+const ICON_LOCATE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>';
+const ICON_SEARCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>';
+const ICON_PERSON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.3 3.6-6 8-6s8 2.7 8 6"/></svg>';
+
+// Round, pin-shaped markers that match the app's look (a filled teardrop with
+// a white border), instead of Leaflet's default blue-drop icon. "me" is solid
+// accent blue with a dot; neighbors get a dark pin ringed green (offers
+// services) or gray (neighbor only) with a small person glyph inside.
+function pinIcon(kind){
+  const ring = kind==='services' ? '#2fb866' : kind==='neighbor' ? '#9aa5b5' : null;
+  const inner = kind==='me'
+    ? `<div class="pin-shape pin-me"><span class="pin-dot"></span></div>`
+    : `<div class="pin-shape pin-person" style="border-color:${ring}">${ICON_PERSON}</div>`;
+  return L.divIcon({
+    className: 'map-pin-wrap',
+    html: `<div class="map-pin">${inner}</div>`,
+    iconSize: [34,34],
+    iconAnchor: [17,32],
+    popupAnchor: [0,-30]
+  });
+}
+
+export function mapViewHtml(){
+  return `<div class="wrap">
+    <h1>Map</h1>
+    <div class="row" style="gap:8px;margin:10px 0;position:relative">
+      <div class="search-wrap" style="flex:1"><span class="search-ic">${ICON_SEARCH}</span><input id="neighborSearch" placeholder="Search"></div>
+      <button class="icon-btn" id="priceFilterBtn" type="button" title="Filter by price" aria-pressed="false" style="width:auto;padding:0 10px;font-weight:700">$</button>
+      <button class="icon-btn" id="locateBtn" type="button" title="Center on my pin">${ICON_LOCATE}</button>
+      <div class="price-popover" id="pricePopover" hidden>
+        <label class="f">Min price<input type="number" id="priceMin" min="0" step="1" placeholder="0"></label>
+        <label class="f">Max price<input type="number" id="priceMax" min="0" step="1" placeholder="Any"></label>
+        <div class="row small" style="gap:8px;margin-top:4px">
+          <button class="btn sm" type="button" id="priceClear">Clear</button>
+          <button class="btn sm primary" type="button" id="priceApply">Apply</button>
+        </div>
+      </div>
+    </div>
+    <div class="map-wrap">
+      <div class="map-pill-row">
+        <button class="pill-filter on" data-filter="all" type="button">All</button>
+        <button class="pill-filter" data-filter="services" type="button"><span class="dot services"></span>Offers services</button>
+        <button class="pill-filter" data-filter="neighbor" type="button"><span class="dot neighbor"></span>Neighbor</button>
+      </div>
+      <div id="map"></div>
+      <div class="map-floating-box">
+        <label class="row small" style="gap:6px"><input type="checkbox" id="showPinToggle"> Show my pin on map</label>
+        <div class="row" style="align-items:center;gap:8px;margin-top:6px">
+          <span class="small muted" style="white-space:nowrap">Radius: <b id="radiusLabel"></b></span>
+          <input type="range" id="radiusSlider" min="1" max="50" step="1" style="flex:1">
+        </div>
+      </div>
+    </div>
+    <p class="small muted" id="mapHint"></p>
+    <h2 id="neighborCount" style="margin-top:18px"></h2>
+    <div id="neighborList" class="stack"></div>
+  </div>`;
+}
+
+export async function initMap(root, me, onProfileUpdated){
+  const mapHint = root.querySelector('#mapHint');
+  const showPinToggle = root.querySelector('#showPinToggle');
+  showPinToggle.checked = !!me.show_pin;
+  showPinToggle.addEventListener('change', async e=>{
+    await supabase.from('profiles').update({show_pin:e.target.checked}).eq('id', me.id);
+    onProfileUpdated();
+  });
+
+  let radiusMiles = me.radius_miles || 25;
+  const radiusSlider = root.querySelector('#radiusSlider');
+  const radiusLabel = root.querySelector('#radiusLabel');
+  radiusSlider.value = radiusMiles;
+  radiusLabel.textContent = radiusMiles + ' mi';
+
+  let center = (me.lat && me.lng) ? [me.lat, me.lng] : DEFAULT_CENTER;
+  const map = L.map(root.querySelector('#map')).setView(center, me.lat?11:4);
+
+  // Plain OpenStreetMap tiles — free, no API key, never goes down behind a paywall.
+  // Dark mode is done with a CSS filter on the tile layer itself (below), not a
+  // separate paid tile set, so the map always works regardless of theme.
+  const tileAttr = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+  const tileLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: tileAttr }).addTo(map);
+  const mapEl = root.querySelector('#map');
+  if(isDark()) mapEl.classList.add('map-dark');
+
+  let radiusCircle = L.circle(center, {radius: radiusMiles*MILES_TO_METERS, color:'#2563eb', fillColor:'#2563eb', fillOpacity:.08}).addTo(map);
+
+  const meMarker = L.marker(center, {draggable:true, title:'You', icon: pinIcon('me')}).addTo(map).bindPopup('You (drag to correct your location)');
+  meMarker.on('dragend', async ()=>{
+    const {lat,lng} = meMarker.getLatLng();
+    mapHint.textContent = 'Saving your location…';
+    await supabase.from('profiles').update({lat,lng}).eq('id', me.id);
+    center = [lat,lng];
+    radiusCircle.setLatLng(center);
+    mapHint.textContent = 'Location updated.';
+    loadNeighbors();
+  });
+
+  let saveTimer = null;
+  radiusSlider.addEventListener('input', ()=>{
+    radiusMiles = Number(radiusSlider.value);
+    radiusLabel.textContent = radiusMiles + ' mi';
+    radiusCircle.setRadius(radiusMiles*MILES_TO_METERS);
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(async ()=>{
+      await supabase.from('profiles').update({radius_miles: radiusMiles}).eq('id', me.id);
+      loadNeighbors();
+    }, 500);
+  });
+
+  if(!me.lat || !me.lng){
+    if(navigator.geolocation){
+      mapHint.textContent = 'Finding your location…';
+      navigator.geolocation.getCurrentPosition(async pos=>{
+        const lat = pos.coords.latitude, lng = pos.coords.longitude;
+        center = [lat,lng];
+        map.setView(center, 11);
+        meMarker.setLatLng(center);
+        radiusCircle.setLatLng(center);
+        await supabase.from('profiles').update({lat,lng}).eq('id', me.id);
+        mapHint.textContent = 'Drag the pin anytime to correct it.';
+        loadNeighbors();
+      }, ()=>{
+        mapHint.textContent = 'Could not get your location — drag the pin to set it manually.';
+      });
+    }else{
+      mapHint.textContent = 'Your browser does not support location — drag the pin to set it manually.';
+    }
+  }
+
+  let allNeighbors = [];
+  let neighborMarkers = [];
+  let activeFilter = 'all';
+  let searchTerm = '';
+  let priceMin = null, priceMax = null;
+
+  function priceButtonLabel(){
+    if(priceMin==null && priceMax==null) return '$';
+    return `$${priceMin!=null?priceMin:0}\u2013${priceMax!=null?priceMax:'\u221e'}`;
+  }
+
+  async function loadNeighbors(){
+    const {data: neighbors, error} = await supabase.from('profiles')
+      .select('id,display_name,professions,delivery_driver,price_from,lat,lng,show_pin')
+      .eq('show_pin', true).not('lat','is', null).neq('id', me.id);
+    if(error || !neighbors){ allNeighbors = []; renderList(); return; }
+    allNeighbors = neighbors
+      .map(n=>({ ...n, distance: milesBetween(center[0], center[1], n.lat, n.lng) }))
+      .filter(n=> n.distance <= radiusMiles)
+      .sort((a,b)=> a.distance - b.distance);
+    renderList();
+  }
+
+  function renderList(){
+    neighborMarkers.forEach(m=>map.removeLayer(m));
+    neighborMarkers = [];
+
+    let list = allNeighbors;
+    if(activeFilter === 'services') list = list.filter(n=> n.delivery_driver || (n.professions||[]).length);
+    if(activeFilter === 'neighbor') list = list.filter(n=> !n.delivery_driver && !(n.professions||[]).length);
+    if(priceMin!=null || priceMax!=null){
+      list = list.filter(n=>{
+        if(n.price_from==null) return false;
+        if(priceMin!=null && n.price_from < priceMin) return false;
+        if(priceMax!=null && n.price_from > priceMax) return false;
+        return true;
+      });
+    }
+    if(searchTerm){
+      const t = searchTerm.toLowerCase();
+      list = list.filter(n=>
+        (n.display_name||'').toLowerCase().includes(t) ||
+        (n.professions||[]).some(p=>(p.profession||'').toLowerCase().includes(t))
+      );
+    }
+
+    list.forEach(n=>{
+      const [jl, jg] = jitter(n.lat, n.lng, n.id);
+      const profLine = (n.professions||[]).map(p=>esc(p.profession)).join(', ');
+      const kind = (n.delivery_driver || (n.professions||[]).length) ? 'services' : 'neighbor';
+      const marker = L.marker([jl,jg], {icon: pinIcon(kind)}).addTo(map).bindPopup(`<b>${esc(n.display_name)}</b>${profLine?'<br>'+profLine:''}`);
+      neighborMarkers.push(marker);
+    });
+
+    root.querySelector('#neighborCount').textContent = `${list.length} neighbor${list.length===1?'':'s'} · within ${radiusMiles} mi`;
+    root.querySelector('#neighborList').innerHTML = list.length ? list.map(n=>{
+      const profLine = (n.professions||[]).map(p=>esc(p.profession)).join(', ');
+      const priceLine = n.price_from!=null ? `Starting at $${n.price_from}` : '';
+      return `<div class="card row between">
+        <div><b>${esc(n.display_name)}</b>${(n.delivery_driver||profLine||priceLine)?`<div class="small muted">${[profLine, n.delivery_driver?'Delivers':'', priceLine].filter(Boolean).join(' · ')}</div>`:'<div class="small muted">Neighbor</div>'}</div>
+        <span class="small muted">${n.distance.toFixed(1)} mi</span>
+      </div>`;
+    }).join('') : '<div class="card muted">No neighbors in range yet.</div>';
+  }
+
+  root.querySelector('#neighborSearch').addEventListener('input', e=>{ searchTerm = e.target.value; renderList(); });
+
+  function setFilter(f){
+    activeFilter = f;
+    root.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('on', x.dataset.filter===f));
+    renderList();
+  }
+  root.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click', ()=>setFilter(b.dataset.filter)));
+  root.querySelector('#locateBtn').addEventListener('click', ()=>{ map.setView(center, 13); });
+
+  const priceBtn = root.querySelector('#priceFilterBtn');
+  const popover = root.querySelector('#pricePopover');
+  priceBtn.addEventListener('click', ()=>{ popover.hidden = !popover.hidden; });
+  root.querySelector('#priceApply').addEventListener('click', ()=>{
+    const minV = root.querySelector('#priceMin').value;
+    const maxV = root.querySelector('#priceMax').value;
+    priceMin = minV===''? null : Number(minV);
+    priceMax = maxV===''? null : Number(maxV);
+    priceBtn.textContent = priceButtonLabel();
+    priceBtn.classList.toggle('on', priceMin!=null || priceMax!=null);
+    popover.hidden = true;
+    renderList();
+  });
+  root.querySelector('#priceClear').addEventListener('click', ()=>{
+    priceMin = null; priceMax = null;
+    root.querySelector('#priceMin').value = '';
+    root.querySelector('#priceMax').value = '';
+    priceBtn.textContent = priceButtonLabel();
+    priceBtn.classList.remove('on');
+    popover.hidden = true;
+    renderList();
+  });
+  document.addEventListener('click', e=>{
+    if(!popover.hidden && !popover.contains(e.target) && e.target!==priceBtn) popover.hidden = true;
+  });
+
+  await loadNeighbors();
+}
