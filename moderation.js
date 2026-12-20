@@ -31,12 +31,12 @@ const SEVERE_PHRASES = [
 const PROFANITY = [
   'fuck', 'shit', 'bitch', 'bastard', 'ass', 'asshole', 'dickhead', 'pussy',
   'cunt', 'whore', 'slut', 'butthole', 'motherfucker', 'bullshit',
-  'dumbass', 'jackass', 'piss off', 'damn', 'goddamn', 'retard'
+  'dumbass', 'jackass', 'piss off', 'damn', 'goddamn', 'retard', 'boobs', 'boob', 'tits'
 ];
 
 // Slurs: match by stem so spelling variants (missing/doubled letters)
 // are caught too. Whole-word start only, so innocent words are safe.
-const SLUR_STEMS = ['nigg', 'fagg', 'kike', 'spic', 'chink', 'wetback', 'trann'];
+const SLUR_STEMS = ['nigg', 'ngg', 'fagg', 'kike', 'spic', 'chink', 'wetback', 'trann'];
 
 // Normalize so simple disguises (f.u.c.k, f*ck, fvck, sh1t, spacing) still match.
 function normalize(text) {
