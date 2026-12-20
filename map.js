@@ -191,9 +191,9 @@ export async function initMap(root, me, onProfileUpdated){
   });
 
   let saveTimer = null;
-  function applyRadius(fit){
+  radiusSlider.addEventListener('input', ()=>{
+    radiusMiles = Number(radiusSlider.value);
     radiusLabel.textContent = radiusMiles + ' mi';
-    radiusSlider.value = radiusMiles;
     paintRadius();
     radiusCircle.setRadius(radiusMiles*MILES_TO_METERS);
     clearTimeout(saveTimer);
@@ -201,27 +201,6 @@ export async function initMap(root, me, onProfileUpdated){
       await supabase.from('profiles').update({radius_miles: radiusMiles}).eq('id', me.id);
       loadNeighbors();
     }, 500);
-  }
-  // Resistance: dragging accumulates movement and only steps 5 miles
-  // every ~28px, so it feels deliberate instead of slidey/glitchy.
-  let radiusDrag = null;
-  radiusSlider.addEventListener('pointerdown', e=>{
-    radiusDrag = {x:e.clientX, start:radiusMiles};
-    radiusSlider.setPointerCapture(e.pointerId);
-    e.preventDefault();
-  });
-  radiusSlider.addEventListener('pointermove', e=>{
-    if(!radiusDrag) return;
-    const steps = Math.round((e.clientX - radiusDrag.x) / 28);
-    const next = Math.max(5, Math.min(100, radiusDrag.start + steps*5));
-    if(next !== radiusMiles){ radiusMiles = next; applyRadius(false); }
-  });
-  const endRadiusDrag = ()=>{ radiusDrag = null; };
-  radiusSlider.addEventListener('pointerup', endRadiusDrag);
-  radiusSlider.addEventListener('pointercancel', endRadiusDrag);
-  radiusSlider.addEventListener('keydown', e=>{
-    if(e.key==='ArrowRight' || e.key==='ArrowUp'){ radiusMiles = Math.min(100, radiusMiles+5); applyRadius(false); e.preventDefault(); }
-    if(e.key==='ArrowLeft' || e.key==='ArrowDown'){ radiusMiles = Math.max(5, radiusMiles-5); applyRadius(false); e.preventDefault(); }
   });
 
   // Default browse center = where you are now (approximate is fine).
