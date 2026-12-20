@@ -192,21 +192,29 @@ export async function initMap(root, me, onProfileUpdated){
     }, 500);
   });
 
-  if(!homeCenter){
-    if(navigator.geolocation){
-      mapHint.textContent = 'Finding your location…';
-      navigator.geolocation.getCurrentPosition(async pos=>{
-        const lat = pos.coords.latitude, lng = pos.coords.longitude;
+  // Default browse center = where you are now (approximate is fine).
+  // Saved home is only the fallback, and browsing never moves your pin.
+  // First visit (no home saved): current location also becomes home.
+  if(navigator.geolocation){
+    mapHint.textContent = 'Finding your location…';
+    navigator.geolocation.getCurrentPosition(async pos=>{
+      const lat = pos.coords.latitude, lng = pos.coords.longitude;
+      if(!homeCenter){
         homeCenter = [lat,lng]; me.lat = lat; me.lng = lng;
         meMarker.setLatLng(homeCenter);
         await supabase.from('profiles').update({lat,lng}).eq('id', me.id);
         setBrowseCenter(lat, lng, 'Location saved as home. Use the controls under the map to browse somewhere else.');
-      }, ()=>{
-        mapHint.textContent = 'Could not get your location — type your city or ZIP under the map, then save it as home.';
-      });
-    }else{
-      mapHint.textContent = 'Type your city or ZIP under the map, then save it as home.';
-    }
+      }else{
+        setBrowseCenter(lat, lng, 'Showing neighbors near where you are now. Tap Home to browse near home instead.');
+      }
+    }, ()=>{
+      mapHint.textContent = homeCenter
+        ? 'Showing neighbors near home. Allow location or type a city/ZIP under the map to browse elsewhere.'
+        : 'Could not get your location — type your city or ZIP under the map, then save it as home.';
+      loadNeighbors();
+    }, {timeout:8000});
+  }else if(!homeCenter){
+    mapHint.textContent = 'Type your city or ZIP under the map, then save it as home.';
   }
 
   let allNeighbors = [];
