@@ -22,7 +22,7 @@ export const SUPABASE_ANON_KEY = "sb_publishable_qUAr5vw6FT2mJXIS1jhccA_KQJSVOqQ
 //   ADSENSE_SLOT_GATE   = the ad unit ID for the "watch an ad to unlock" screen
 //                         (can reuse ADSENSE_SLOT_BANNER's value if you only want one ad unit)
 export const ADSENSE_CLIENT = "ca-pub-5754205536975446";
-export const ADSENSE_SLOT_BANNER = "";
+export const ADSENSE_SLOT_BANNER = "4090078657";
 export const ADSENSE_SLOT_GATE = "";
 
 // Rewarded ads ("watch an ad to unlock X") are a different Google product
