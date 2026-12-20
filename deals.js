@@ -74,7 +74,7 @@ export async function promptRating(deal, myId){
 }
 
 export function myDealsHtml(){
-  return `<div class="wrap"><div class="card stack" id="myDeals"><h2 style="margin:0">My deals</h2><p class="small muted">Loading…</p></div></div>`;
+  return `<div class="wrap"><div class="card stack"><h2 style="margin:0">My deals</h2><p class="small muted">Want to receive card payments? Set up payouts once with Stripe.</p><button class="btn" id="payoutSetupBtn">💳 Set up card payouts</button><div id="myDeals"><p class="small muted">Loading…</p></div></div></div>`;
 }
 
 export async function renderMyDeals(root, myId, onChanged){
