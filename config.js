@@ -1,0 +1,26 @@
+// ====== FILL THESE IN ======
+// Go to your Supabase project -> Settings -> API
+// "Project URL" goes here:
+export const SUPABASE_URL = "https://dfheiiptfmweitemyoqq.supabase.co";
+// Your "publishable" key goes here (Supabase's newer name for what used to
+// be called the "anon public" key). This key is MEANT to be public — your
+// data is protected by the Row Level Security rules in schema.sql, not by
+// keeping this key secret.
+// NEVER put the "secret" key (sb_secret_...) in this file or anywhere in
+// the app's code — that one can read and change everything, bypassing all
+// the security rules, and must never reach the browser.
+export const SUPABASE_ANON_KEY = "sb_publishable_qUAr5vw6FT2mJXIS1jhccA_KQJSVOqQ";
+
+// ====== ADS (optional) ======
+// Leave these blank for now — the ad banner and "watch an ad" unlock will
+// show a clean "reserved for a sponsor" placeholder instead of breaking.
+// Once you've signed up for Google AdSense (https://adsense.google.com, free)
+// and been approved, fill these in and the real ads turn on automatically —
+// no other file needs to change:
+//   ADSENSE_CLIENT  = your Publisher ID, looks like "ca-pub-1234567890123456"
+//   ADSENSE_SLOT_BANNER = the ad unit ID for the banner under the header
+//   ADSENSE_SLOT_GATE   = the ad unit ID for the "watch an ad to unlock" screen
+//                         (can reuse ADSENSE_SLOT_BANNER's value if you only want one ad unit)
+export const ADSENSE_CLIENT = "";
+export const ADSENSE_SLOT_BANNER = "";
+export const ADSENSE_SLOT_GATE = "";
