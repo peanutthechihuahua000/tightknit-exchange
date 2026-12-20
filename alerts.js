@@ -1,5 +1,7 @@
 import { supabase } from './supabaseClient.js';
 import { esc } from './auth.js';
+import { checkFields } from './moderation.js';
+import { reportButtonHtml, wireReportButtons } from './reports.js';
 
 export const ALERT_TYPES = ['Lost pet','Found pet','Safety','Road closure','Weather','Scam warning','Other'];
 
@@ -10,7 +12,7 @@ export function alertsViewHtml(){
   </div>`;
 }
 
-export async function renderAlerts(root, myId){
+export async function renderAlerts(root, myId, canModerate=false){
   const el = root.querySelector('#alertResults');
   el.innerHTML = '<p class="muted small">Loading…</p>';
   const {data, error} = await supabase.from('alerts')
@@ -31,7 +33,8 @@ export async function renderAlerts(root, myId){
       ${a.author_id===myId?`<div class="row">
         <button class="btn sm" data-act="toggle-resolved" data-id="${a.id}" data-resolved="${a.resolved}">${a.resolved?'Mark unresolved':'Mark resolved'}</button>
         <button class="btn sm danger" data-act="delete-alert" data-id="${a.id}">Delete</button>
-      </div>`:''}
+      </div>`
+      :`<div class="row">${reportButtonHtml('alert', a.id)}${canModerate?`<button class="btn sm danger" data-act="delete-alert" data-id="${a.id}">Remove (admin)</button>`:''}</div>`}
     </div>`;
   }).join('');
 }
@@ -57,6 +60,8 @@ export function wireNewAlertForm(root, userId, onDone){
     const d = Object.fromEntries(new FormData(form).entries());
     try{
       if(!d.title || !d.title.trim()) throw new Error('Give the alert a title.');
+      const blocked = checkFields([d.title, d.details], {allowDiscussion:true});
+      if(blocked) throw new Error(blocked);
       const {error} = await supabase.from('alerts').insert({
         author_id:userId, type:d.type, title:d.title.trim(), details:(d.details||'').trim()
       });
@@ -67,6 +72,7 @@ export function wireNewAlertForm(root, userId, onDone){
 }
 
 export function wireAlertActions(root, onChanged){
+  wireReportButtons(root);
   root.querySelectorAll('[data-act=toggle-resolved]').forEach(b=>b.addEventListener('click', async ()=>{
     await supabase.from('alerts').update({resolved: b.dataset.resolved!=='true'}).eq('id', b.dataset.id);
     onChanged();

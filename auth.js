@@ -8,6 +8,15 @@ export async function getSession(){
 }
 
 export async function getMyProfile(userId){
+  // Preferred: server function that returns only YOUR full profile
+  // (including private address / exact pin / contact details).
+  // Other members' private fields are not readable at all.
+  const rpc = await supabase.rpc('get_my_profile');
+  if(!rpc.error){
+    const row = Array.isArray(rpc.data) ? rpc.data[0] : rpc.data;
+    return row || null;
+  }
+  // Fallback until the safety SQL update has been run in Supabase.
   const {data, error} = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle();
   if(error) throw error;
   return data;

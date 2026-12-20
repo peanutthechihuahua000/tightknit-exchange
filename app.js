@@ -203,21 +203,21 @@ async function renderTab(){
   } else if(tab === 'market'){
     content.innerHTML = marketViewHtml();
     content.querySelector('[data-act=new-listing]').addEventListener('click', ()=>{ subview='new-listing'; renderTab(); });
-    await renderListings(content, session.user.id);
+    await renderListings(content, session.user.id, !!(profile && (profile.is_admin || profile.is_moderator)));
     await wireListingActions(content, ()=>renderTab());
   } else if(tab === 'board'){
     content.innerHTML = boardViewHtml();
     wireBoardForm(content, session.user.id, ()=>renderTab());
-    await renderPosts(content, session.user.id);
+    await renderPosts(content, session.user.id, !!(profile && (profile.is_admin || profile.is_moderator)));
     wireBoardActions(content, ()=>renderTab());
   } else if(tab === 'jobs'){
     content.innerHTML = jobsViewHtml();
     content.querySelector('[data-act=new-job]').addEventListener('click', ()=>{ subview='new-job'; renderTab(); });
-    await renderJobs(content, session.user.id);
+    await renderJobs(content, session.user.id, !!(profile && (profile.is_admin || profile.is_moderator)));
   } else if(tab === 'alerts'){
     content.innerHTML = alertsViewHtml();
     content.querySelector('[data-act=new-alert]').addEventListener('click', ()=>{ subview='new-alert'; renderTab(); });
-    await renderAlerts(content, session.user.id);
+    await renderAlerts(content, session.user.id, !!(profile && (profile.is_admin || profile.is_moderator)));
     wireAlertActions(content, ()=>renderTab());
   } else if(tab === 'profile'){
     content.innerHTML = profileEditHtml(profile);

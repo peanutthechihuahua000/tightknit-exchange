@@ -1,5 +1,6 @@
 import { supabase } from './supabaseClient.js';
 import { esc } from './auth.js';
+import { checkFields } from './moderation.js';
 
 export function setupFormHtml(){
   return `<div class="wrap" style="padding-top:30px">
@@ -54,6 +55,8 @@ export function wireSetupForm(root, userId, onSaved){
     const d = Object.fromEntries(new FormData(form).entries());
     try{
       if(!/^[A-Za-z0-9_]{3,20}$/.test(d.username)) throw new Error('Usernames use 3-20 letters, numbers or underscores.');
+      const blockedSetup = checkFields([d.username, d.display_name]);
+      if(blockedSetup) throw new Error(blockedSetup);
       const {error} = await supabase.from('profiles').insert({
         id:userId, username:d.username, display_name:d.display_name
       });
@@ -71,6 +74,8 @@ export function wireProfileEdit(root, userId, onSaved, onSignOut){
     errBox.textContent='';
     const d = Object.fromEntries(new FormData(form).entries());
     try{
+      const blocked = checkFields([d.display_name, d.username, d.about, d.professions]);
+      if(blocked) throw new Error(blocked);
       const patch = {
         display_name:(d.display_name||'').trim(), username:(d.username||'').trim(),
         about:(d.about||'').trim(), phone:(d.phone||'').trim(), contact_email:(d.contact_email||'').trim(),

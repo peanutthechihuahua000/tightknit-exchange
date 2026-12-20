@@ -1,5 +1,8 @@
 import { supabase } from './supabaseClient.js';
 import { esc } from './auth.js';
+import { checkFields } from './moderation.js';
+import { reportButtonHtml, wireReportButtons } from './reports.js';
+import { getContacts } from './contacts.js';
 
 export const JOB_CATEGORIES = ['General labor','Delivery & driving','Childcare','Pet care','Yard & outdoor','Cleaning','Repair & handy','Tutoring','Moving & hauling','Other'];
 
@@ -11,12 +14,12 @@ export function jobsViewHtml(){
   </div>`;
 }
 
-export async function renderJobs(root, myId){
+export async function renderJobs(root, myId, canModerate=false){
   const el = root.querySelector('#jobResults');
   el.innerHTML = '<p class="muted small">Loading…</p>';
 
   const [{data: jobs, error: jobsErr}, {data: myApps, error: appsErr}] = await Promise.all([
-    supabase.from('jobs').select('*, profiles!jobs_owner_id_fkey(display_name, phone, contact_email)').order('created_at', {ascending:false}).limit(100),
+    supabase.from('jobs').select('*, profiles!jobs_owner_id_fkey(display_name)').order('created_at', {ascending:false}).limit(100),
     supabase.from('job_applications').select('*').eq('applicant_id', myId)
   ]);
   if(jobsErr){ el.innerHTML = `<p class="err">${esc(jobsErr.message)}</p>`; return; }
@@ -24,9 +27,10 @@ export async function renderJobs(root, myId){
 
   const myAppByJob = {};
   (myApps||[]).forEach(a=>{ myAppByJob[a.job_id] = a; });
+  const contacts = await getContacts(jobs.map(j=>j.owner_id));
 
   el.innerHTML = jobs.map(j=>{
-    const owner = j.profiles || {};
+    const owner = { ...(j.profiles || {}), ...(contacts[j.owner_id] || {}) };
     const isOwner = j.owner_id === myId;
     const myApp = myAppByJob[j.id];
     let applySection = '';
@@ -64,9 +68,11 @@ export async function renderJobs(root, myId){
       <p>${esc(j.description)}</p>
       <div class="small muted">Posted by ${esc(owner.display_name||'a neighbor')} · ${new Date(j.created_at).toLocaleDateString()}</div>
       ${applySection}
+      ${!isOwner?`<div class="row">${reportButtonHtml('job', j.id)}${canModerate?`<button class="btn sm danger" data-act="job-delete" data-id="${j.id}">Remove (admin)</button>`:''}</div>`:''}
     </div>`;
   }).join('');
 
+  wireReportButtons(root);
   root.querySelectorAll('[data-act=job-toggle-applicants]').forEach(b=>b.addEventListener('click', async ()=>{
     const box = root.querySelector(`#applicants-${b.dataset.id}`);
     box.hidden = !box.hidden;
@@ -74,33 +80,34 @@ export async function renderJobs(root, myId){
   }));
   root.querySelectorAll('[data-act=job-toggle-filled]').forEach(b=>b.addEventListener('click', async ()=>{
     await supabase.from('jobs').update({filled: b.dataset.filled !== 'true'}).eq('id', b.dataset.id);
-    renderJobs(root, myId);
+    renderJobs(root, myId, canModerate);
   }));
   root.querySelectorAll('[data-act=job-delete]').forEach(b=>b.addEventListener('click', async ()=>{
     if(!confirm('Delete this job post?')) return;
     await supabase.from('jobs').delete().eq('id', b.dataset.id);
-    renderJobs(root, myId);
+    renderJobs(root, myId, canModerate);
   }));
   root.querySelectorAll('[data-act=job-apply]').forEach(b=>b.addEventListener('click', async ()=>{
     const {error} = await supabase.from('job_applications').insert({job_id:b.dataset.id, applicant_id:myId, status:'pending'});
     if(error){ alert(error.message); return; }
-    renderJobs(root, myId);
+    renderJobs(root, myId, canModerate);
   }));
   root.querySelectorAll('[data-act=job-withdraw]').forEach(b=>b.addEventListener('click', async ()=>{
     await supabase.from('job_applications').update({status:'withdrawn'}).eq('id', b.dataset.appid);
-    renderJobs(root, myId);
+    renderJobs(root, myId, canModerate);
   }));
 }
 
 async function renderApplicants(box, jobId){
   box.innerHTML = '<p class="small muted">Loading applicants…</p>';
   const {data, error} = await supabase.from('job_applications')
-    .select('*, profiles!job_applications_applicant_id_fkey(display_name, phone, contact_email)')
+    .select('*, profiles!job_applications_applicant_id_fkey(display_name)')
     .eq('job_id', jobId).order('created_at', {ascending:true});
   if(error){ box.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
   if(!data.length){ box.innerHTML = '<p class="small muted">No applicants yet.</p>'; return; }
+  const contacts = await getContacts(data.map(a=>a.applicant_id));
   box.innerHTML = data.map(a=>{
-    const p = a.profiles || {};
+    const p = { ...(a.profiles || {}), ...(contacts[a.applicant_id] || {}) };
     return `<div class="card small">
       <b>${esc(p.display_name||'A neighbor')}</b> <span class="pill">${esc(a.status)}</span>
       ${a.message?`<p>${esc(a.message)}</p>`:''}
@@ -142,6 +149,8 @@ export function wireNewJobForm(root, userId, onDone){
     const d = Object.fromEntries(new FormData(form).entries());
     try{
       if(!d.title.trim() || !d.description.trim()) throw new Error('Give the job a title and a description.');
+      const blocked = checkFields([d.title, d.description]);
+      if(blocked) throw new Error(blocked);
       const {error} = await supabase.from('jobs').insert({
         owner_id:userId, title:d.title.trim(), category:d.category, pay:(d.pay||'').trim(), description:d.description.trim()
       });

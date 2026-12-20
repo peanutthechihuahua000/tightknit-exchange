@@ -1,5 +1,8 @@
 import { supabase } from './supabaseClient.js';
 import { esc } from './auth.js';
+import { checkFields } from './moderation.js';
+import { reportButtonHtml, wireReportButtons } from './reports.js';
+import { getContacts } from './contacts.js';
 
 export const CATEGORIES = ['Furniture','Clothing','Tools','Produce','Baked goods','Electronics','Household','Other'];
 
@@ -10,14 +13,15 @@ export function marketViewHtml(){
   </div>`;
 }
 
-export async function renderListings(root, myId){
+export async function renderListings(root, myId, canModerate=false){
   const el = root.querySelector('#listingResults');
   el.innerHTML = '<p class="muted small">Loading…</p>';
-  const {data, error} = await supabase.from('listings').select('*, profiles!listings_owner_id_fkey(display_name,phone,contact_email)').order('created_at',{ascending:false});
+  const {data, error} = await supabase.from('listings').select('*, profiles!listings_owner_id_fkey(display_name)').order('created_at',{ascending:false});
   if(error){ el.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
   if(!data.length){ el.innerHTML = '<div class="card muted">No listings yet. Be the first to post one!</div>'; return; }
+  const contacts = await getContacts(data.map(l=>l.owner_id));
   el.innerHTML = data.map(l=>{
-    const seller = l.profiles || {};
+    const seller = { ...(l.profiles || {}), ...(contacts[l.owner_id] || {}) };
     const photos = (l.photos||[]);
     return `<div class="card stack">
       <div class="row between"><b>${esc(l.title)}</b>${l.sold?'<span class="pill">Sold</span>':'<span class="pill green">Available</span>'}</div>
@@ -26,7 +30,8 @@ export async function renderListings(root, myId){
       <p>${esc(l.description||'')}</p>
       <div class="small muted">${l.allow_full?'Asking price':''} ${l.allow_disc?'· Offers welcome':''} ${l.allow_barter?'· Open to barter':''} ${l.allow_cash?'· Cash ok':''} ${l.allow_delivery?'· Delivery possible':''}</div>
       ${l.owner_id===myId?`<div class="row"><button class="btn sm" data-act="toggle-sold" data-id="${l.id}" data-sold="${l.sold}">${l.sold?'Mark available':'Mark sold'}</button><button class="btn sm danger" data-act="delete-listing" data-id="${l.id}">Delete</button></div>`
-        :`<div class="small">Contact ${esc(seller.display_name||'the seller')}: ${esc(seller.phone||'no phone')} · ${esc(seller.contact_email||'no email')}</div>`}
+        :`<div class="small">Contact ${esc(seller.display_name||'the seller')}: ${esc(seller.phone||'no phone')} · ${esc(seller.contact_email||'no email')}</div>
+          <div class="row">${reportButtonHtml('listing', l.id)}${canModerate?`<button class="btn sm danger" data-act="delete-listing" data-id="${l.id}">Remove (admin)</button>`:''}</div>`}
     </div>`;
   }).join('');
 }
@@ -72,6 +77,8 @@ export function wireNewListingForm(root, userId, onDone){
     const d = Object.fromEntries(new FormData(form).entries());
     try{
       if(!d.title || !d.price) throw new Error('Add a title and a price.');
+      const blocked = checkFields([d.title, d.description]);
+      if(blocked) throw new Error(blocked);
       const fileInput = root.querySelector('#photoFiles');
       let photos = [];
       if(fileInput && fileInput.files.length){
@@ -91,6 +98,7 @@ export function wireNewListingForm(root, userId, onDone){
 }
 
 export async function wireListingActions(root, onChanged){
+  wireReportButtons(root);
   root.querySelectorAll('[data-act=toggle-sold]').forEach(b=>b.addEventListener('click', async ()=>{
     await supabase.from('listings').update({sold: b.dataset.sold!=='true'}).eq('id', b.dataset.id);
     onChanged();

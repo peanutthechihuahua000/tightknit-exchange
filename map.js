@@ -168,6 +168,19 @@ export async function initMap(root, me, onProfileUpdated){
   }
 
   async function loadNeighbors(){
+    // Preferred: server returns approximate (jittered) pins and rounded
+    // distances only — exact neighbor coordinates never reach the browser.
+    const rpc = await supabase.rpc('neighbor_pins', {
+      my_lat: center[0], my_lng: center[1], radius_miles: radiusMiles
+    });
+    if(!rpc.error && Array.isArray(rpc.data)){
+      allNeighbors = rpc.data
+        .map(n=>({ ...n, distance: Number(n.distance_miles) }))
+        .sort((a,b)=> a.distance - b.distance);
+      renderList();
+      return;
+    }
+    // Fallback until the safety SQL update has been run in Supabase.
     const {data: neighbors, error} = await supabase.from('profiles')
       .select('id,display_name,professions,delivery_driver,price_from,lat,lng,show_pin')
       .eq('show_pin', true).not('lat','is', null).neq('id', me.id);
@@ -203,7 +216,7 @@ export async function initMap(root, me, onProfileUpdated){
     }
 
     list.forEach(n=>{
-      const [jl, jg] = jitter(n.lat, n.lng, n.id);
+      const [jl, jg] = [n.lat, n.lng]; // already approximate from the server
       const profLine = (n.professions||[]).map(p=>esc(p.profession)).join(', ');
       const kind = (n.delivery_driver || (n.professions||[]).length) ? 'services' : 'neighbor';
       const marker = L.marker([jl,jg], {icon: pinIcon(kind)}).addTo(map).bindPopup(`<b>${esc(n.display_name)}</b>${profLine?'<br>'+profLine:''}`);
