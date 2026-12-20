@@ -29,10 +29,14 @@ const SEVERE_PHRASES = [
 ];
 
 const PROFANITY = [
-  'fuck', 'shit', 'bitch', 'bastard', 'asshole', 'dickhead', 'pussy',
+  'fuck', 'shit', 'bitch', 'bastard', 'ass', 'asshole', 'dickhead', 'pussy',
   'cunt', 'whore', 'slut', 'butthole', 'motherfucker', 'bullshit',
-  'dumbass', 'jackass', 'piss off', 'nigger', 'nigga', 'faggot', 'retard'
+  'dumbass', 'jackass', 'piss off', 'damn', 'goddamn', 'retard'
 ];
+
+// Slurs: match by stem so spelling variants (missing/doubled letters)
+// are caught too. Whole-word start only, so innocent words are safe.
+const SLUR_STEMS = ['nigg', 'fagg', 'kike', 'spic', 'chink', 'wetback', 'trann'];
 
 // Normalize so simple disguises (f.u.c.k, f*ck, fvck, sh1t, spacing) still match.
 function normalize(text) {
@@ -99,6 +103,11 @@ export function checkContent(text, options = {}) {
   }
   for (const word of PROFANITY) {
     if (containsPhrase(normalized, sq, word)) {
+      return 'Please keep it clean.';
+    }
+  }
+  for (const tok of normalized.split(' ')) {
+    if (SLUR_STEMS.some(stem => tok.startsWith(stem))) {
       return 'Please keep it clean.';
     }
   }
