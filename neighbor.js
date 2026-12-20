@@ -38,15 +38,14 @@ export function ratingsSummaryHtml(byRole){
   // always optional, so an unrated department simply doesn't show.
   let total = 0, count = 0;
   for(const r of Object.keys(byRole)){ total += byRole[r].sum; count += byRole[r].count; }
-  const roles = RATING_ROLES.map(([r])=>r).filter(r=>byRole[r]);
   const overall = `Overall ${starsHtml(count ? total/count : 5, count)}`;
-  if(!roles.length) return `<div>${overall}</div>`;
-  // Only overall shows at first; tapping it drops down the departments.
+  // Only overall shows at first; tapping it drops down every department.
+  // Unrated departments show a dash.
   return `<details class="ratings-drop">
-    <summary style="cursor:pointer;list-style:none">${overall} <span class="small muted">▾</span></summary>
-    ${roles.map(r=>{
+    <summary style="cursor:pointer;list-style:none">${overall} <span class="small muted">▾ tap for departments</span></summary>
+    ${RATING_ROLES.map(([r])=>{
       const s = byRole[r];
-      return `<div class="small" style="margin-left:14px">${roleLabel(r)} ${starsHtml(s.sum/s.count, s.count)}</div>`;
+      return `<div class="small" style="margin-left:14px">${roleLabel(r)} ${s ? starsHtml(s.sum/s.count, s.count) : '<span class="muted">-</span>'}</div>`;
     }).join('')}
   </details>`;
 }
