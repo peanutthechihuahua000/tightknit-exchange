@@ -133,13 +133,12 @@ export async function initMap(root, me, onProfileUpdated){
 
   // Your pin is NOT draggable — it sits at your saved home location.
   // Change it only via the Browse location controls under the map.
-  const meMarker = L.marker(center, {draggable:false, title:'You', icon: pinIcon('me')}).addTo(map).bindPopup('You');
+  const meMarker = L.marker(center, {draggable:false, title:'You', icon: pinIcon('me'), zIndexOffset:1000}).addTo(map).bindPopup('You');
   const saveHomeBtn = root.querySelector('#saveHomeBtn');
   function setBrowseCenter(lat, lng, label){
     center = [lat, lng];
     map.setView(center, 11);
     radiusCircle.setLatLng(center);
-    meMarker.setLatLng(center);
     const isHome = homeCenter && Math.abs(homeCenter[0]-lat)<1e-9 && Math.abs(homeCenter[1]-lng)<1e-9;
     saveHomeBtn.hidden = !!isHome;
     if(label) mapHint.textContent = label;
@@ -174,6 +173,7 @@ export async function initMap(root, me, onProfileUpdated){
     const {error} = await supabase.from('profiles').update({lat,lng}).eq('id', me.id);
     if(error){ mapHint.textContent = 'Could not save home location: ' + error.message; return; }
     homeCenter = [lat,lng]; me.lat = lat; me.lng = lng;
+    meMarker.setLatLng(homeCenter);
     saveHomeBtn.hidden = true;
     mapHint.textContent = 'Home location saved.' + (me.show_pin ? ' Your pin now shows here.' : ' Turn on "Show my pin" when you want neighbors to see it.');
     onProfileUpdated();
@@ -198,6 +198,7 @@ export async function initMap(root, me, onProfileUpdated){
       navigator.geolocation.getCurrentPosition(async pos=>{
         const lat = pos.coords.latitude, lng = pos.coords.longitude;
         homeCenter = [lat,lng]; me.lat = lat; me.lng = lng;
+        meMarker.setLatLng(homeCenter);
         await supabase.from('profiles').update({lat,lng}).eq('id', me.id);
         setBrowseCenter(lat, lng, 'Location saved as home. Use the controls under the map to browse somewhere else.');
       }, ()=>{
