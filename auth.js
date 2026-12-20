@@ -21,8 +21,8 @@ export function authGateHtml(mode, errorMsg){
   const title = isSignin?'Sign in':isSignup?'Create your account':isForgot?'Reset your password':'Set a new password';
   return `<div class="wrap" style="padding-top:18px">
   <div class="stack" style="gap:2px;margin-bottom:12px">
-    <div class="brandbar hero"><div class="logo-mark big" role="img" aria-label="Tightknit Exchange logo"></div><div class="brand" style="font-size:clamp(1.4rem,7vw,2.3rem)">Tightknit <i>Exchange</i></div></div>
-    <h1 class="authtext" style="font-size:.95rem;font-weight:800;letter-spacing:-.01em;margin-top:0;margin-bottom:0">Stronger <i style="color:var(--accent)">stitched together.</i></h1>
+    <div class="brandbar hero"><div class="logo-mark big" role="img" aria-label="Tightknit Exchange logo"></div><div><div class="brand" style="font-size:clamp(1.4rem,7vw,2.3rem);line-height:1.1">Tightknit <i>Exchange</i></div>
+    <h1 style="font-size:.95rem;font-weight:800;letter-spacing:-.01em;margin:2px 0 0">Stronger <i style="color:var(--accent)">stitched together.</i></h1></div></div>
     <p class="small muted authtext" style="margin-top:6px">Tightknit Exchange puts your neighborhood's bakers, farmers, plumbers and fix-it neighbors on one map.</p>
   </div>
   <form class="card stack" data-form="${mode}" novalidate>
