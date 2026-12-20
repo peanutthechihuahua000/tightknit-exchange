@@ -1,5 +1,6 @@
 import { supabase } from './supabaseClient.js';
 import { esc } from './auth.js';
+import { openNeighborProfile } from './neighbor.js';
 
 const MILES_TO_METERS = 1609.34;
 const DEFAULT_CENTER = [39.8283, -98.5795]; // center of the US, used only if we truly have no location yet
@@ -34,11 +35,15 @@ const ICON_PERSON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 // a white border), instead of Leaflet's default blue-drop icon. "me" is solid
 // accent blue with a dot; neighbors get a dark pin ringed green (offers
 // services) or gray (neighbor only) with a small person glyph inside.
-function pinIcon(kind){
+function pinIcon(kind, avatarUrl){
   const ring = kind==='services' ? '#2fb866' : kind==='neighbor' ? '#9aa5b5' : null;
   const inner = kind==='me'
-    ? `<div class="pin-shape pin-me"><span class="pin-dot"></span></div>`
-    : `<div class="pin-shape pin-person" style="border-color:${ring}">${ICON_PERSON}</div>`;
+    ? (avatarUrl
+        ? `<div class="pin-shape pin-photo" style="border-color:#2563eb"><img src="${avatarUrl}" alt=""></div>`
+        : `<div class="pin-shape pin-me"><span class="pin-dot"></span></div>`)
+    : (avatarUrl
+        ? `<div class="pin-shape pin-photo" style="border-color:${ring}"><img src="${avatarUrl}" alt=""></div>`
+        : `<div class="pin-shape pin-person" style="border-color:${ring}">${ICON_PERSON}</div>`);
   return L.divIcon({
     className: 'map-pin-wrap',
     html: `<div class="map-pin">${inner}</div>`,
@@ -137,7 +142,7 @@ export async function initMap(root, me, onProfileUpdated){
 
   // Your pin is NOT draggable — it sits at your saved home location.
   // Change it only via the Browse location controls under the map.
-  const meMarker = L.marker(center, {draggable:false, title:'You', icon: pinIcon('me'), zIndexOffset:1000}).addTo(map).bindPopup('You — approximate area you are browsing');
+  const meMarker = L.marker(center, {draggable:false, title:'You', icon: pinIcon('me', me.avatar_url), zIndexOffset:1000}).addTo(map).bindPopup('You — approximate area you are browsing');
   const saveHomeBtn = root.querySelector('#saveHomeBtn');
   function setBrowseCenter(lat, lng, label){
     center = [lat, lng];
@@ -317,7 +322,11 @@ export async function initMap(root, me, onProfileUpdated){
         ${n.about?`<div style="margin-top:6px;font-size:.9em">${esc(n.about)}</div>`:''}
         <div style="margin-top:6px;font-size:.85em;opacity:.75">≈ ${n.distance.toFixed(1)} mi away</div>
       </div>`;
-      const marker = L.marker([jl,jg], {icon: pinIcon(kind)}).addTo(map).bindPopup(popup);
+      const marker = L.marker([jl,jg], {icon: pinIcon(kind, n.avatar_url)}).addTo(map).bindPopup(popup + '<button class="btn sm primary" data-view-profile style="margin-top:8px">View profile</button>');
+      marker.on('popupopen', e=>{
+        const btn = e.popup.getElement().querySelector('[data-view-profile]');
+        if(btn) btn.addEventListener('click', ()=>{ map.closePopup(); openNeighborProfile(n, me.id); });
+      });
       neighborMarkers.push(marker);
     });
 
@@ -325,11 +334,17 @@ export async function initMap(root, me, onProfileUpdated){
     root.querySelector('#neighborList').innerHTML = list.length ? list.map(n=>{
       const profLine = (n.professions||[]).map(p=>esc(p.profession)).join(', ');
       const priceLine = n.price_from!=null ? `Starting at $${n.price_from}` : '';
-      return `<div class="card row between">
+      return `<div class="card row between" data-neighbor-id="${n.id}" style="cursor:pointer" title="View profile">
         <div><b>${esc(n.display_name)}</b>${(n.delivery_driver||profLine||priceLine)?`<div class="small muted">${[profLine, n.delivery_driver?'Delivers':'', priceLine].filter(Boolean).join(' · ')}</div>`:'<div class="small muted">Neighbor</div>'}</div>
         ${n.show_pin?`<span class="small muted">${n.distance.toFixed(1)} mi</span>`:'<span class="small muted">pin hidden</span>'}
       </div>`;
     }).join('') : '<div class="card muted">No neighbors in range yet.</div>';
+    root.querySelectorAll('[data-neighbor-id]').forEach(card=>{
+      card.addEventListener('click', ()=>{
+        const n = allNeighbors.find(x=>x.id===card.dataset.neighborId);
+        if(n) openNeighborProfile(n, me.id);
+      });
+    });
   }
 
   root.querySelector('#neighborSearch').addEventListener('input', e=>{ searchTerm = e.target.value; renderList(); });

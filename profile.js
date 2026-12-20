@@ -18,8 +18,13 @@ export function profileEditHtml(p){
   return `<div class="wrap">
   <h1>My profile</h1>
   <form class="card stack" data-form="profile-edit" novalidate>
-    <div class="row"><img class="avatar" style="width:64px;height:64px" src="${esc(p.avatar_url||'')}" onerror="this.style.visibility='hidden'">
+    <div class="row"><img class="avatar" id="avatarPreview" style="width:64px;height:64px" src="${esc(p.avatar_url||'')}" onerror="this.style.visibility='hidden'">
       <label class="f" style="flex:1">Profile picture<input id="avatarFile" type="file" accept="image/*"></label></div>
+    <div id="avatarCrop" hidden class="stack" style="align-items:center;gap:6px">
+      <canvas id="avatarCanvas" width="240" height="240" style="width:240px;height:240px;border-radius:50%;touch-action:none;cursor:grab;background:var(--surface2)"></canvas>
+      <label class="row small" style="gap:8px;width:240px">Zoom <input id="avatarZoom" type="range" min="1" max="3" step="0.01" value="1" style="flex:1"></label>
+      <span class="small muted">Drag the picture to position it, zoom to frame it.</span>
+    </div>
     <label class="f">Display name<input name="display_name" maxlength="40" required value="${esc(p.display_name)}"></label>
     <label class="f">Username<input name="username" maxlength="20" required value="${esc(p.username)}"></label>
     <label class="f">About me<textarea name="about" maxlength="400">${esc(p.about||'')}</textarea></label>
@@ -38,7 +43,7 @@ export function profileEditHtml(p){
 }
 
 async function uploadAvatar(userId, file){
-  const ext = file.name.split('.').pop();
+  const ext = file.type === 'image/png' ? 'png' : 'jpg';
   const path = `${userId}/avatar.${ext}`;
   const {error} = await supabase.storage.from('avatars').upload(path, file, {upsert:true});
   if(error) throw error;
@@ -68,6 +73,44 @@ export function wireSetupForm(root, userId, onSaved){
 
 export function wireProfileEdit(root, userId, onSaved, onSignOut){
   const form = root.querySelector('form[data-form=profile-edit]');
+  // Avatar cropper: drag to position, slider to zoom, exports a square.
+  let croppedAvatar = null;
+  const avatarInput = root.querySelector('#avatarFile');
+  if(avatarInput) avatarInput.addEventListener('change', ()=>{
+    const file = avatarInput.files[0];
+    if(!file) return;
+    const img = new Image();
+    img.onload = ()=>{
+      const box = root.querySelector('#avatarCrop');
+      const canvas = root.querySelector('#avatarCanvas');
+      const zoom = root.querySelector('#avatarZoom');
+      box.hidden = false;
+      let scale = Math.max(240/img.width, 240/img.height);
+      let ox = (240 - img.width*scale)/2, oy = (240 - img.height*scale)/2;
+      const draw = ()=>{
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0,0,240,240);
+        ctx.drawImage(img, ox, oy, img.width*scale, img.height*scale);
+        canvas.toBlob(b=>{ croppedAvatar = b; }, 'image/jpeg', .9);
+        const prev = root.querySelector('#avatarPreview');
+        if(prev){ prev.src = canvas.toDataURL('image/jpeg', .9); prev.style.visibility='visible'; }
+      };
+      zoom.value = 1;
+      zoom.oninput = ()=>{
+        const base = Math.max(240/img.width, 240/img.height);
+        const cx = (120-ox)/scale, cy = (120-oy)/scale;
+        scale = base * Number(zoom.value);
+        ox = 120 - cx*scale; oy = 120 - cy*scale;
+        draw();
+      };
+      let drag = null;
+      canvas.onpointerdown = e=>{ drag = {x:e.clientX, y:e.clientY, ox, oy}; canvas.setPointerCapture(e.pointerId); };
+      canvas.onpointermove = e=>{ if(!drag) return; ox = drag.ox + (e.clientX-drag.x); oy = drag.oy + (e.clientY-drag.y); draw(); };
+      canvas.onpointerup = ()=>{ drag = null; };
+      draw();
+    };
+    img.src = URL.createObjectURL(file);
+  });
   form.addEventListener('submit', async e=>{
     e.preventDefault();
     const errBox = form.querySelector('.err');
@@ -86,8 +129,10 @@ export function wireProfileEdit(root, userId, onSaved, onSignOut){
         show_pin: !!root.querySelector('#showPin').checked
       };
       const fileInput = root.querySelector('#avatarFile');
-      if(fileInput && fileInput.files[0]){
-        patch.avatar_url = await uploadAvatar(userId, fileInput.files[0]);
+      if(croppedAvatar){
+        patch.avatar_url = await uploadAvatar(userId, croppedAvatar) + '?v=' + Date.now();
+      } else if(fileInput && fileInput.files[0]){
+        patch.avatar_url = await uploadAvatar(userId, fileInput.files[0]) + '?v=' + Date.now();
       }
       const {error} = await supabase.from('profiles').update(patch).eq('id', userId);
       if(error) throw error;

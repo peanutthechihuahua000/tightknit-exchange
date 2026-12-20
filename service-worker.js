@@ -1,7 +1,7 @@
 // Tightknit Exchange — service worker
 // Bump CACHE_NAME whenever site files change, so phones pick up the
 // new version instead of serving the old cached shell.
-const CACHE_NAME = 'tightknit-shell-v27';
+const CACHE_NAME = 'tightknit-shell-v29';
 const SHELL_FILES = [
   '/',
   '/index.html',
@@ -10,7 +10,7 @@ const SHELL_FILES = [
   '/ads.js',
   '/auth.js',
   '/profile.js',
-  '/map.js',
+  '/map.js', '/neighbor.js',
   '/market.js',
   '/jobs.js',
   '/board.js',
