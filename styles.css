@@ -108,8 +108,12 @@ h1.authtext{margin-top:-14px}
 .listing-highlighted{border:2px solid #f5b301;box-shadow:0 2px 14px rgba(245,179,1,.35)}
 .listing-video{width:100%;max-height:320px;border-radius:10px;background:#000}
 
-/* Map layering + no page zoom (map itself still pinch-zooms) */
 #map{position:relative;z-index:0}
 #map .leaflet-pane,#map .leaflet-control{z-index:400}
 html{touch-action:manipulation}
 input,select,textarea{font-size:16px}
+
+/* Radius slider: filled track all the way to the thumb */
+#radiusSlider{-webkit-appearance:none;appearance:none;height:6px;border-radius:3px;background:var(--line);outline:none}
+#radiusSlider::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:22px;height:22px;border-radius:50%;background:var(--accent);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3);cursor:pointer}
+#radiusSlider::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--accent);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3);cursor:pointer}

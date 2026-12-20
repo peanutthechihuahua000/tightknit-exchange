@@ -75,7 +75,7 @@ export function mapViewHtml(){
         <label class="row small" style="gap:6px"><input type="checkbox" id="showPinToggle"> Show my pin on map</label>
         <div class="row" style="align-items:center;gap:8px;margin-top:6px">
           <span class="small muted" style="white-space:nowrap">Radius: <b id="radiusLabel"></b></span>
-          <input type="range" id="radiusSlider" min="1" max="50" step="1" style="flex:1">
+          <input type="range" id="radiusSlider" min="1" max="200" step="1" style="flex:1">
         </div>
       </div>
     </div>
@@ -121,6 +121,11 @@ export async function initMap(root, me, onProfileUpdated){
   const radiusLabel = root.querySelector('#radiusLabel');
   radiusSlider.value = radiusMiles;
   radiusLabel.textContent = radiusMiles + ' mi';
+  function paintRadius(){
+    const pct = ((radiusMiles - 1) / (200 - 1)) * 100;
+    radiusSlider.style.background = `linear-gradient(to right, var(--accent) 0%, var(--accent) ${pct}%, var(--line) ${pct}%, var(--line) 100%)`;
+  }
+  paintRadius();
 
   let homeCenter = (me.lat && me.lng) ? [me.lat, me.lng] : null;
   let center = homeCenter || DEFAULT_CENTER;
@@ -190,6 +195,7 @@ export async function initMap(root, me, onProfileUpdated){
   radiusSlider.addEventListener('input', ()=>{
     radiusMiles = Number(radiusSlider.value);
     radiusLabel.textContent = radiusMiles + ' mi';
+    paintRadius();
     radiusCircle.setRadius(radiusMiles*MILES_TO_METERS);
     clearTimeout(saveTimer);
     saveTimer = setTimeout(async ()=>{
