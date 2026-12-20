@@ -91,7 +91,7 @@ export async function openNeighborProfile(n, myId){
   const c = contacts[n.id];
   overlay.querySelector('[data-contact]').innerHTML = c && (c.phone||c.contact_email)
     ? `${c.phone?`📞 <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a> `:''}${c.contact_email?`✉️ <a href="mailto:${esc(c.contact_email)}">${esc(c.contact_email)}</a>`:''}`
-    : 'Contact info shows when they have a listing up or you connect through a job.';
+    : 'No contact info on file yet — ask them to add a phone or email to their profile.';
   overlay.querySelector('[data-ratings]').innerHTML = ratingsSummaryHtml(byRole);
   const act = [];
   (listings.data||[]).forEach(l=>act.push(`🛍 Selling: ${esc(l.title)} — ${esc(l.price)}${l.sold?' (sold)':''}`));

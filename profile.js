@@ -22,7 +22,7 @@ export function profileEditHtml(p){
       <label class="f" style="flex:1">Profile picture<input id="avatarFile" type="file" accept="image/*"></label></div>
     <div id="avatarCrop" hidden class="stack" style="align-items:center;gap:6px">
       <canvas id="avatarCanvas" width="240" height="240" style="width:240px;height:240px;border-radius:50%;touch-action:none;cursor:grab;background:var(--surface2)"></canvas>
-      <label class="row small" style="gap:8px;width:240px">Zoom <input id="avatarZoom" type="range" min="1" max="3" step="0.01" value="1" style="flex:1"></label>
+      <label class="row small" style="gap:8px;width:240px">Zoom <input id="avatarZoom" type="range" min="0" max="100" step="1" value="0" style="flex:1"></label>
       <span class="small muted">Drag the picture to position it, zoom to frame it.</span>
     </div>
     <label class="f">Display name<input name="display_name" maxlength="40" required value="${esc(p.display_name)}"></label>
@@ -95,11 +95,11 @@ export function wireProfileEdit(root, userId, onSaved, onSignOut){
         const prev = root.querySelector('#avatarPreview');
         if(prev){ prev.src = canvas.toDataURL('image/jpeg', .9); prev.style.visibility='visible'; }
       };
-      zoom.value = 1;
+      zoom.value = 0;
       zoom.oninput = ()=>{
         const base = Math.max(240/img.width, 240/img.height);
         const cx = (120-ox)/scale, cy = (120-oy)/scale;
-        scale = base * Number(zoom.value);
+        scale = base * (1 + (Number(zoom.value)/100) * 2);
         ox = 120 - cx*scale; oy = 120 - cy*scale;
         draw();
       };
