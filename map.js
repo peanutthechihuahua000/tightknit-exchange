@@ -138,12 +138,13 @@ export async function initMap(root, me, onProfileUpdated){
 
   // Your pin is NOT draggable — it sits at your saved home location.
   // Change it only via the Browse location controls under the map.
-  const meMarker = L.marker(center, {draggable:false, title:'You', icon: pinIcon('me'), zIndexOffset:1000}).addTo(map).bindPopup('You');
+  const meMarker = L.marker(center, {draggable:false, title:'You', icon: pinIcon('me'), zIndexOffset:1000}).addTo(map).bindPopup('You — approximate area you are browsing');
   const saveHomeBtn = root.querySelector('#saveHomeBtn');
   function setBrowseCenter(lat, lng, label){
     center = [lat, lng];
     map.setView(center, 11);
     radiusCircle.setLatLng(center);
+    meMarker.setLatLng(center);
     const isHome = homeCenter && Math.abs(homeCenter[0]-lat)<1e-9 && Math.abs(homeCenter[1]-lng)<1e-9;
     saveHomeBtn.hidden = !!isHome;
     if(label) mapHint.textContent = label;
