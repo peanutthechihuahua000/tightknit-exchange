@@ -20,7 +20,7 @@ export function profileEditHtml(p){
   <form class="card stack" data-form="profile-edit" novalidate>
     <div class="row"><img class="avatar" id="avatarPreview" style="width:64px;height:64px" src="${esc(p.avatar_url||'')}" onerror="this.style.visibility='hidden'">
       <label class="f" style="flex:1">Profile picture<input id="avatarFile" type="file" accept="image/*"></label></div>
-    <div id="avatarCrop" hidden class="stack" style="align-items:center;gap:6px">
+    <div id="avatarCrop" class="stack" style="display:none;align-items:center;gap:6px">
       <canvas id="avatarCanvas" width="240" height="240" style="width:240px;height:240px;border-radius:50%;touch-action:none;cursor:grab;background:var(--surface2)"></canvas>
       <label class="row small" style="gap:8px;width:240px">Zoom <input id="avatarZoom" type="range" min="0" max="100" step="1" value="0" style="flex:1"></label>
       <span class="small muted">Drag the picture to position it, zoom to frame it.</span>
@@ -84,7 +84,7 @@ export function wireProfileEdit(root, userId, onSaved, onSignOut){
       const box = root.querySelector('#avatarCrop');
       const canvas = root.querySelector('#avatarCanvas');
       const zoom = root.querySelector('#avatarZoom');
-      box.hidden = false;
+      box.style.display = 'flex';
       let scale = Math.max(240/img.width, 240/img.height);
       let ox = (240 - img.width*scale)/2, oy = (240 - img.height*scale)/2;
       const draw = ()=>{
