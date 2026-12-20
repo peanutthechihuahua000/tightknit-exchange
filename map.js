@@ -249,12 +249,16 @@ export async function initMap(root, me, onProfileUpdated){
     return `$${priceMin!=null?priceMin:0}\u2013${priceMax!=null?priceMax:'\u221e'}`;
   }
 
+  let loadSeq = 0;
   async function loadNeighbors(){
+    const seq = ++loadSeq;
+    const reqCenter = [...center], reqRadius = radiusMiles;
     // Preferred: server returns approximate (jittered) pins and rounded
     // distances only — exact neighbor coordinates never reach the browser.
     const rpc = await supabase.rpc('neighbor_pins', {
-      my_lat: center[0], my_lng: center[1], radius_miles: radiusMiles
+      my_lat: reqCenter[0], my_lng: reqCenter[1], radius_miles: reqRadius
     });
+    if(seq !== loadSeq) return; // a newer load (e.g. current location) superseded this one
     if(!rpc.error && Array.isArray(rpc.data)){
       allNeighbors = rpc.data
         .map(n=>({ ...n, distance: Number(n.distance_miles) }))
@@ -266,10 +270,11 @@ export async function initMap(root, me, onProfileUpdated){
     const {data: neighbors, error} = await supabase.from('profiles')
       .select('id,display_name,avatar_url,about,neighborhood,city,state,professions,delivery_driver,price_from,lat,lng,show_pin')
       .not('lat','is', null).neq('id', me.id);
+    if(seq !== loadSeq) return;
     if(error || !neighbors){ allNeighbors = []; renderList(); return; }
     allNeighbors = neighbors
-      .map(n=>({ ...n, distance: milesBetween(center[0], center[1], n.lat, n.lng) }))
-      .filter(n=> n.distance <= radiusMiles)
+      .map(n=>({ ...n, distance: milesBetween(reqCenter[0], reqCenter[1], n.lat, n.lng) }))
+      .filter(n=> n.distance <= reqRadius)
       .sort((a,b)=> a.distance - b.distance);
     renderList();
   }
