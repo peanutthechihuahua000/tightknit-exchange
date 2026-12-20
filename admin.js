@@ -20,7 +20,9 @@ export function adminPanelHtml(profile) {
     <h1>🛡️ ${role} panel</h1>
     <p class="small muted">Reports, members, suspensions${profile.is_admin ? ', bans, and moderator promotion' : ''}. Every action is logged and emailed to the owner.</p>
     <div id="adminReports" class="stack"><p class="muted small">Loading reports…</p></div>
-    <h2 style="margin-top:20px">Members</h2>
+    <h2 style="margin-top:20px">All members</h2>
+    <p class="small muted">Everyone with an account, whether or not they show a pin on the map. Street addresses and exact locations are never shown here.</p>
+    <input id="adminMemberSearch" type="search" placeholder="Search name, username, email, city, service…" style="margin-bottom:10px">
     <div id="adminMembers" class="stack"><p class="muted small">Loading members…</p></div>
     <h2 style="margin-top:20px">Recent actions</h2>
     <div id="adminActions" class="stack"><p class="muted small">Loading…</p></div>
@@ -51,8 +53,8 @@ export async function renderAdminPanel(root, me) {
   const [{ data: reports, error: rErr }, { data: members, error: mErr }, { data: actions }] = await Promise.all([
     supabase.from('reports').select('*').eq('resolved', false).order('created_at', { ascending: false }).limit(50),
     supabase.from('profiles')
-      .select('id,username,display_name,is_admin,is_moderator,banned,suspended_until,created_at')
-      .order('created_at', { ascending: true }).limit(200),
+      .select('id,username,display_name,about,avatar_url,neighborhood,city,state,professions,delivery_driver,price_from,show_pin,radius_miles,is_admin,is_moderator,banned,suspended_until,created_at')
+      .order('created_at', { ascending: true }).limit(1000),
     supabase.from('moderation_actions').select('*').order('created_at', { ascending: false }).limit(20)
   ]);
 
@@ -62,6 +64,16 @@ export async function renderAdminPanel(root, me) {
     actionsEl.innerHTML = '';
     return;
   }
+
+  // Email / phone / last sign-in come from a database function that only
+  // admins and moderators can call. Street address and exact coordinates
+  // are deliberately not included.
+  const detailsRpc = await supabase.rpc('admin_member_details');
+  const detailsById = {};
+  if (!detailsRpc.error && Array.isArray(detailsRpc.data)) {
+    detailsRpc.data.forEach(d => { detailsById[d.id] = d; });
+  }
+  (members || []).forEach(m => Object.assign(m, detailsById[m.id] || {}));
 
   const nameOf = id => {
     const m = (members || []).find(x => x.id === id);
@@ -79,7 +91,15 @@ export async function renderAdminPanel(root, me) {
       </div>`).join('')
     : '<div class="card muted">No open reports. 🎉</div>');
 
-  membersEl.innerHTML = (members || []).map(m => {
+  const renderMembers = (filterText) => {
+    const q = (filterText || '').trim().toLowerCase();
+    const visible = (members || []).filter(m => !q || [
+      m.display_name, m.username, m.email, m.phone, m.city, m.state,
+      m.neighborhood, m.about,
+      (m.professions || []).map(x => x.profession).join(' ')
+    ].join(' ').toLowerCase().includes(q));
+    membersEl.innerHTML = `<p class="small muted">${visible.length} of ${(members || []).length} member${(members || []).length === 1 ? '' : 's'}</p>` +
+      (visible.length ? visible.map(m => {
     const isSelf = m.id === me.id;
     const suspended = m.suspended_until && new Date(m.suspended_until) > new Date();
     const buttons = [];
@@ -97,18 +117,38 @@ export async function renderAdminPanel(root, me) {
           : `<button class="btn sm" data-admin="promote" data-id="${m.id}">Make moderator</button>`);
       }
     }
-    return `<div class="card stack">
+    const profs = (m.professions || []).map(x => x.profession).filter(Boolean).join(', ');
+    const place = [m.neighborhood, m.city, m.state].filter(Boolean).join(', ');
+    const detailLines = [
+      m.email ? `✉️ ${esc(m.email)}` : '',
+      m.phone ? `📞 ${esc(m.phone)}` : '',
+      (m.contact_email && m.contact_email !== m.email) ? `Contact email: ${esc(m.contact_email)}` : '',
+      place ? `📍 ${esc(place)}` : '',
+      profs ? `Services: ${esc(profs)}${m.price_from != null ? ` · from $${esc(String(m.price_from))}` : ''}` : '',
+      m.delivery_driver ? 'Delivers for neighbors' : '',
+      m.about ? esc(m.about) : '',
+      `Map pin: ${m.show_pin ? 'shown (approximate)' : 'hidden'} · radius ${m.radius_miles || 25} mi`,
+      m.last_sign_in_at ? `Last signed in ${new Date(m.last_sign_in_at).toLocaleString()}` : 'Never signed in yet'
+    ].filter(Boolean);
+    return `<div class="card stack" data-member-card="${m.id}">
       <div class="row between"><b>${esc(m.display_name || m.username)}</b>${memberStatus(m)}</div>
       <div class="small muted">@${esc(m.username)} · joined ${new Date(m.created_at).toLocaleDateString()}</div>
+      <div class="small">${detailLines.join('<br>')}</div>
       ${buttons.length ? `<div class="row">${buttons.join('')}</div>` : ''}
     </div>`;
-  }).join('');
+    }).join('') : '<div class="card muted">No members match that search.</div>');
+    wireAdminButtons();
+  };
 
   actionsEl.innerHTML = actions && actions.length
     ? actions.map(a => `<div class="card small">${esc(nameOf(a.actor_id))} — <b>${esc(a.action)}</b>${a.target_id ? ` · ${esc(nameOf(a.target_id))}` : ''}${a.details ? ` · ${esc(a.details)}` : ''}<div class="muted">${new Date(a.created_at).toLocaleString()}</div></div>`).join('')
     : '<div class="card muted">No moderation actions yet.</div>';
 
-  root.querySelectorAll('[data-admin]').forEach(b => b.addEventListener('click', async () => {
+  function wireAdminButtons() {
+  root.querySelectorAll('[data-admin]').forEach(b => {
+    if (b.dataset.wired) return;
+    b.dataset.wired = '1';
+    b.addEventListener('click', async () => {
     const act = b.dataset.admin;
     const targetId = b.dataset.id || null;
     const targetName = targetId ? nameOf(targetId) : '';
@@ -157,5 +197,11 @@ export async function renderAdminPanel(root, me) {
     } catch (err) {
       alert(err.message || 'That action failed.');
     }
-  }));
+    });
+  });
+  }
+  wireAdminButtons();
+  const searchInput = root.querySelector('#adminMemberSearch');
+  if (searchInput) searchInput.addEventListener('input', () => renderMembers(searchInput.value));
+  renderMembers('');
 }
