@@ -2,6 +2,7 @@ import { supabase } from './supabaseClient.js';
 import { esc, busy } from './auth.js';
 import { checkFields } from './moderation.js';
 import { wireMoneyInputs, parseMoney, fmtMoney } from './deals.js';
+import { holidayToggleHtml, wireHolidayToggle } from './holiday.js';
 
 export function setupFormHtml(){
   return `<div class="wrap" style="padding-top:30px">
@@ -48,7 +49,10 @@ export function profileEditHtml(p){
     <div class="err"></div>
     <button class="btn primary" type="submit">Save profile</button>
   </form>
-  <button class="btn danger" id="signOutBtn" style="margin-top:14px">Sign out</button>
+  <div class="row" style="gap:14px;align-items:center;margin:2px 0 12px">
+    <button class="btn danger" id="signOutBtn">Sign out</button>
+    ${holidayToggleHtml()}
+  </div>
   </div>`;
 }
 
@@ -194,6 +198,7 @@ export function wireSetupForm(root, userId, onSaved){
 }
 
 export function wireProfileEdit(root, userId, onSaved, onSignOut){
+  wireHolidayToggle(root);
   wireProfessionsEditor(root);
   const form = root.querySelector('form[data-form=profile-edit]');
   // Avatar cropper: drag to position, slider to zoom, exports a square.

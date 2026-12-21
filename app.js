@@ -10,6 +10,7 @@ import { adBannerHtml, renderQueuedAds, showAdGate } from './ads.js';
 import { adminPanelHtml, renderAdminPanel } from './admin.js';
 import { myDealsHtml, renderMyDeals } from './deals.js';
 import { pushHtml, wirePush } from './push.js';
+import { applyHolidayTheme } from './holiday.js';
 
 let session = null;
 let profile = null;
@@ -151,6 +152,7 @@ function render(){
   if(authMode === 'reset' || !session){
     app.innerHTML = authGateHtml(authMode, authError);
     wireAuthForm(app, handleAuthDone);
+    applyHolidayTheme();
     return;
   }
   if(!profile){
@@ -166,10 +168,12 @@ function render(){
     }else{
       app.innerHTML = `<div class="wrap" style="padding-top:30px"><p class="muted">${dotsHtml}</p></div>`;
     }
+    applyHolidayTheme();
     return;
   }
   app.innerHTML = shellHtml();
   wireShell();
+  applyHolidayTheme();
   renderTab();
   renderQueuedAds(app);
 }

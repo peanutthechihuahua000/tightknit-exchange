@@ -162,3 +162,19 @@ input,select,textarea{font-size:16px}
 .btn.auto{width:auto;align-self:flex-start}
 .pay-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 @media (prefers-reduced-motion:reduce){.dots span{animation:none;opacity:.6}}
+
+/* Holiday themes (holiday.js): accent color + greeting strip + falling
+   decorations only. No layout/button changes. */
+.holiday-strip{display:flex;align-items:center;justify-content:center;gap:10px;padding:7px 12px;font-size:.92rem;color:#fff;text-align:center;background:var(--holiday-strip,#2563eb)}
+#holidayParticles{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:1100}
+#holidayParticles span{position:absolute;top:-40px;opacity:.75;animation:holiday-fall linear infinite}
+@keyframes holiday-fall{to{transform:translateY(110vh) rotate(300deg)}}
+@media (prefers-reduced-motion:reduce){#holidayParticles{display:none}}
+body[data-holiday="christmas"]{--accent:#15803d;--holiday-strip:linear-gradient(90deg,#14532d,#b91c1c,#14532d)}
+body[data-holiday="newyear"]{--accent:#b45309;--holiday-strip:linear-gradient(90deg,#11162a,#b45309,#11162a)}
+body[data-holiday="valentine"]{--accent:#db2777;--holiday-strip:linear-gradient(90deg,#9d174d,#db2777,#9d174d)}
+body[data-holiday="easter"]{--accent:#7c3aed;--holiday-strip:linear-gradient(90deg,#5b21b6,#d97706,#5b21b6)}
+body[data-holiday="mothers"]{--accent:#db2777;--holiday-strip:linear-gradient(90deg,#9d174d,#ec4899,#9d174d)}
+body[data-holiday="fathers"]{--accent:#0369a1;--holiday-strip:linear-gradient(90deg,#0c2d48,#0369a1,#0c2d48)}
+body[data-holiday="usa"]{--accent:#1d4ed8;--holiday-strip:linear-gradient(90deg,#b91c1c,#1e3a8a,#b91c1c)}
+body[data-holiday="thanksgiving"]{--accent:#c2410c;--holiday-strip:linear-gradient(90deg,#7c2d12,#c2410c,#92400e)}
