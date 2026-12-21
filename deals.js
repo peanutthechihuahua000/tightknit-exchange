@@ -112,12 +112,12 @@ export async function renderMyDeals(root, myId, onChanged){
       actions = `<button class="btn sm primary" data-deal-act="accept" data-id="${d.id}">Accept — start</button> <button class="btn sm" data-deal-act="decline" data-id="${d.id}">Decline</button>`;
     else if(d.status==='requested')
       actions = `<span class="pill">Waiting for ${esc(names[otherId]||'them')} to accept</span> <button class="btn sm" data-deal-act="cancel" data-id="${d.id}">Cancel</button>`;
-    else if(d.status==='active' && d.payment_method==='card' && !d.paid)
+    else if(d.status==='active' && d.payment_method==='card' && d.amount_cents && !d.paid)
       actions = `<span class="pill">Payment first, then mark finished</span> <button class="btn sm" data-deal-act="cancel" data-id="${d.id}">Cancel deal</button>`;
     else if(d.status==='active')
       actions = `<button class="btn sm primary" data-deal-act="finish" data-id="${d.id}">Mark finished</button> <button class="btn sm" data-deal-act="cancel" data-id="${d.id}">Cancel deal</button>`;
-    else if(d.status==='awaiting_confirmation' && d.payment_method==='card' && !d.paid)
-      actions = `<span class="pill">Payment first, then confirm finished</span>`;
+    else if(d.status==='awaiting_confirmation' && d.payment_method==='card' && d.amount_cents && !d.paid)
+      actions = `<span class="pill">Payment first, then confirm finished</span> <button class="btn sm" data-deal-act="cancel" data-id="${d.id}">Cancel deal</button>`;
     else if(d.status==='awaiting_confirmation' && d.finished_by!==myId)
       actions = `<button class="btn sm primary" data-deal-act="confirm" data-id="${d.id}">Confirm finished</button>`;
     else if(d.status==='awaiting_confirmation')
