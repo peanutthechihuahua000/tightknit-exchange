@@ -247,14 +247,14 @@ function wireMissionCard(){
   if(shareBtn) shareBtn.addEventListener('click', async ()=>{
     const shareData = {
       title: 'Tightknit Exchange',
-      text: 'Stronger stitched together. Join our neighborhood on Tightknit Exchange — local bakers, farmers, plumbers and fix-it neighbors on one map, plus a marketplace, jobs, and community board. Free!',
-      url: 'https://tightknit.lotwi.org'
+      text: "Hey neighbor! Join me on Tightknit Exchange - where we strengthen our community one stitch at a time. Buy, sell, find work, and see what's going on locally.",
+      url: 'https://tightknit.lotwi.org/'
     };
     try{
       if(navigator.share){ await navigator.share(shareData); }
       else{
         await navigator.clipboard.writeText(shareData.text + ' ' + shareData.url);
-        toast('Share message copied — paste it to a friend!');
+        toast('Share message copied - paste it to a friend!');
       }
     }catch(e){ /* user cancelled the share sheet */ }
   });
