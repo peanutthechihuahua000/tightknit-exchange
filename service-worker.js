@@ -1,7 +1,7 @@
 // Tightknit Exchange — service worker
 // Bump CACHE_NAME whenever site files change, so phones pick up the
 // new version instead of serving the old cached shell.
-const CACHE_NAME = 'tightknit-shell-v83';
+const CACHE_NAME = 'tightknit-shell-v84';
 const SHELL_FILES = [
   '/',
   '/index.html',
@@ -10,7 +10,7 @@ const SHELL_FILES = [
   '/ads.js',
   '/auth.js',
   '/profile.js',
-  '/map.js', '/neighbor.js', '/deals.js','/payments.js',
+  '/map.js', '/neighbor.js', '/deals.js','/payments.js','/push.js',
   '/market.js',
   '/jobs.js',
   '/board.js',
@@ -60,4 +60,18 @@ self.addEventListener('fetch', event=>{
       return cached || network;
     })
   );
+});
+
+self.addEventListener('push', event=>{
+  let d={title:'Tightknit Exchange',body:'You have new activity.',url:'/'};
+  try{ d={...d,...event.data.json()}; }catch(e){}
+  event.waitUntil(self.registration.showNotification(d.title,{body:d.body,icon:'/icon-192.png',badge:'/icon-192.png',data:{url:d.url||'/'}}));
+});
+self.addEventListener('notificationclick', event=>{
+  event.notification.close();
+  const url=(event.notification.data&&event.notification.data.url)||'/';
+  event.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(cs=>{
+    for(const c of cs){ if('focus' in c){ c.navigate(url); return c.focus(); } }
+    return clients.openWindow(url);
+  }));
 });

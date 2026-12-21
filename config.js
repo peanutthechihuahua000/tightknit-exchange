@@ -37,3 +37,8 @@ export const REWARDED_AD_UNIT_PATH = "";
 // Stripe publishable key (safe to be public). TEST key for now —
 // swap to pk_live_... when payments go live.
 export const STRIPE_PUBLISHABLE_KEY = "pk_live_51Uos9J03qMWAtooCJ8KXADWjLxbmUxnn5BOcPl3Wz0HVdvrQidfxlLfLXRY9y3PZ6hgXRHDGDgANfB4I7CL7AfrC00uTwgeq0A";
+
+// Web push VAPID public key (safe to be public). Generate a key pair once
+// (see PUSH-SETUP.txt), paste the PUBLIC key here, private key goes ONLY
+// in Supabase Edge Function secrets as VAPID_PRIVATE_KEY. Blank = off.
+export const VAPID_PUBLIC_KEY = "";
