@@ -454,8 +454,8 @@ export async function initMap(root, me, onProfileUpdated){
       if(!info) return;
       await supabase.from('job_applications').update({stage:'interview_sent',interview:info}).eq('id',a.id); rerender();
     });
-    root.querySelectorAll('[data-job-hire]').forEach(btn=>btn.onclick=async()=>{
-      const a=find(btn.dataset.jobHire);
+    root.querySelectorAll('[data-job-hire]').forEach(btn=>btn.addEventListener('click',async e=>{ e.stopPropagation(); e.preventDefault();
+      const a=find(btn.dataset.jobHire) || allApps[0];
       const iv=a.interview||{};
       const info=await detailsForm('Hire',[
         {name:'same_location',label:'Same location as interview',type:'checkbox',checked:true,sameAs:iv.location||'',target:'location'},
@@ -467,7 +467,7 @@ export async function initMap(root, me, onProfileUpdated){
       ],'Send hire details');
       if(!info) return;
       await supabase.from('job_applications').update({stage:'hire_sent',hire_info:info,status:'accepted'}).eq('id',a.id); rerender();
-    });
+    }));
     root.querySelectorAll('[data-job-view]').forEach(btn=>btn.onclick=()=>{
       const a=find(btn.dataset.jobView);
       const info=a.stage==='hire_sent'?(a.hire_info||{}):(a.interview||{});
