@@ -97,7 +97,6 @@ export function mapViewHtml(){
       </div>
     </div>
     <p class="small muted" id="mapHint"></p>
-    <div id="contactRequests" class="stack"></div>
     <h2 id="neighborCount" style="margin-top:18px"></h2>
     <div id="neighborList" class="stack"></div>
   </div>`;
@@ -283,48 +282,26 @@ export async function initMap(root, me, onProfileUpdated){
       .map(n=>({ ...n, distance: milesBetween(reqCenter[0], reqCenter[1], n.lat, n.lng) }))
       .filter(n=> n.distance <= reqRadius)
       .sort((a,b)=> a.distance - b.distance);
+    await loadContactRequests();
     renderList();
-    renderContactRequests();
   }
 
 
-  async function renderContactRequests(){
-    const box = root.querySelector('#contactRequests'); if(!box) return;
+  let pendingRequests = {}; // requester_id -> request id
+  async function loadContactRequests(){
     const {data: reqs} = await supabase.from('contact_requests')
-      .select('id,requester_id,created_at').eq('target_id', me.id).eq('status','pending')
-      .order('created_at',{ascending:false});
-    if(!reqs || !reqs.length){ box.innerHTML=''; return; }
-    const {data: profs} = await supabase.from('profiles')
-      .select('id,display_name,avatar_url').in('id', reqs.map(r=>r.requester_id));
-    const byId={}; (profs||[]).forEach(p=>byId[p.id]=p);
-    box.innerHTML = reqs.map(r=>{
-      const u=byId[r.requester_id]||{};
-      return `<div class="card stack contact-pending" data-contact-req="${r.id}" style="gap:6px">
-        <div class="row" style="gap:8px;align-items:center">
-          ${u.avatar_url?`<img src="${esc(u.avatar_url)}" style="width:36px;height:36px;border-radius:50%;object-fit:cover">`:''}
-          <b>${esc(u.display_name||'A neighbor')}</b><span class="small muted">requests contact info</span>
-        </div>
-        <div class="row" style="gap:6px">
-          <button class="btn sm primary" data-req-accept>Share</button>
-          <button class="btn sm" data-req-decline>Ignore</button>
-        </div>
-        <div data-req-options hidden>
-          <div class="row small" style="gap:12px;flex-wrap:wrap">
-            <label class="row"><input type="checkbox" data-share-phone> Phone</label>
-            <label class="row"><input type="checkbox" data-share-email> Email</label>
-            <label class="row"><input type="radio" name="addr-${r.id}" value="" checked> No address</label>
-            <label class="row"><input type="radio" name="addr-${r.id}" value="approximate"> Approximate address</label>
-            <label class="row"><input type="radio" name="addr-${r.id}" value="precise"> Precise address</label>
-          </div>
-          <button class="btn sm primary" data-req-share style="margin-top:6px">Share selected</button>
-        </div>
-      </div>`;
-    }).join('');
-    box.querySelectorAll('[data-contact-req]').forEach(card=>{
+      .select('id,requester_id').eq('target_id', me.id).eq('status','pending');
+    pendingRequests = {};
+    (reqs||[]).forEach(r=>pendingRequests[r.requester_id]=r.id);
+  }
+  function wireContactRequestCards(){
+    root.querySelectorAll('[data-contact-req]').forEach(card=>{
       const id=card.dataset.contactReq;
+      const stop=e=>e.stopPropagation();
+      card.querySelectorAll('button,input,label').forEach(el=>el.addEventListener('click',stop));
       card.querySelector('[data-req-decline]').onclick=async()=>{
         await supabase.rpc('respond_contact_request',{p_id:id,p_accept:false});
-        renderContactRequests();
+        await loadContactRequests(); renderList();
       };
       card.querySelector('[data-req-accept]').onclick=()=>{
         card.querySelector('[data-req-options]').hidden=false;
@@ -335,7 +312,7 @@ export async function initMap(root, me, onProfileUpdated){
           p_phone:card.querySelector('[data-share-phone]').checked,
           p_email:card.querySelector('[data-share-email]').checked,
           p_address:addr||null});
-        renderContactRequests();
+        await loadContactRequests(); renderList();
       };
     });
   }
@@ -363,6 +340,7 @@ export async function initMap(root, me, onProfileUpdated){
       );
     }
 
+    list = [...list].sort((a,b)=>(pendingRequests[b.id]?1:0)-(pendingRequests[a.id]?1:0));
     list.forEach(n=>{
       if(!n.show_pin || n.lat==null || n.lng==null) return; // in list, no pin
       const [jl, jg] = [n.lat, n.lng]; // already approximate from the server
@@ -390,9 +368,29 @@ export async function initMap(root, me, onProfileUpdated){
     root.querySelector('#neighborList').innerHTML = list.length ? list.map(n=>{
       const profLine = (n.professions||[]).map(p=>esc(p.profession)).join(', ');
       const _prices=(n.professions||[]).flatMap(p=>(p.services||[]).map(sv=>sv.price).filter(v=>v!=null)); const priceLine=_prices.length?`From $${Math.min(..._prices)}`:'';
-      return `<div class="card row between" data-neighbor-id="${n.id}" style="cursor:pointer" title="View profile">
-        <div><b>${esc(n.display_name)}</b>${(n.delivery_driver||profLine||priceLine)?`<div class="small muted">${[profLine, n.delivery_driver?'Delivers':'', priceLine].filter(Boolean).join(' · ')}</div>`:'<div class="small muted">Neighbor</div>'}</div>
-        ${n.show_pin?`<span class="small muted">${n.distance.toFixed(1)} mi</span>`:'<span class="small muted">pin hidden</span>'}
+      const reqId = pendingRequests[n.id];
+      return `<div class="card ${reqId?'contact-pending':''}" data-neighbor-id="${n.id}" ${reqId?`data-contact-req="${reqId}"`:''} style="cursor:pointer" title="View profile">
+        <div class="row between">
+          <div><b>${esc(n.display_name)}</b>${(n.delivery_driver||profLine||priceLine)?`<div class="small muted">${[profLine, n.delivery_driver?'Delivers':'', priceLine].filter(Boolean).join(' · ')}</div>`:'<div class="small muted">Neighbor</div>'}</div>
+          ${n.show_pin?`<span class="small muted">${n.distance.toFixed(1)} mi</span>`:'<span class="small muted">pin hidden</span>'}
+        </div>
+        ${reqId?`<div style="margin-top:8px">
+          <div class="small" style="text-align:center;margin-bottom:6px">Share contact?</div>
+          <div class="row" style="gap:8px">
+            <button class="btn sm" data-req-decline style="flex:1">Ignore</button>
+            <button class="btn sm primary" data-req-accept style="flex:1">Share</button>
+          </div>
+          <div data-req-options hidden style="margin-top:8px">
+            <div class="row small" style="gap:12px;flex-wrap:wrap">
+              <label class="row"><input type="checkbox" data-share-phone> Phone</label>
+              <label class="row"><input type="checkbox" data-share-email> Email</label>
+              <label class="row"><input type="radio" name="addr-${reqId}" value="" checked> No address</label>
+              <label class="row"><input type="radio" name="addr-${reqId}" value="approximate"> Approximate address</label>
+              <label class="row"><input type="radio" name="addr-${reqId}" value="precise"> Precise address</label>
+            </div>
+            <button class="btn sm primary" data-req-share style="margin-top:6px;width:100%">Share selected</button>
+          </div>
+        </div>`:''}
       </div>`;
     }).join('') : '<div class="card muted">No neighbors in range yet.</div>';
     root.querySelectorAll('[data-neighbor-id]').forEach(card=>{
@@ -401,6 +399,7 @@ export async function initMap(root, me, onProfileUpdated){
         if(n) openNeighborProfile(n, me.id);
       });
     });
+    wireContactRequestCards();
   }
 
   root.querySelector('#neighborSearch').addEventListener('input', e=>{ searchTerm = e.target.value; renderList(); });
