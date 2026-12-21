@@ -4,7 +4,7 @@ import { checkFields } from './moderation.js';
 import { reportButtonHtml, wireReportButtons } from './reports.js';
 import { getContacts } from './contacts.js';
 import { showAdGate } from './ads.js';
-import { wireDealButtons } from './deals.js';
+import { wireDealButtons, wireMoneyInputs, parseMoney, fmtMoney } from './deals.js';
 
 const FREE_PHOTOS = 5;
 const MAX_PHOTOS = 10;
@@ -45,7 +45,8 @@ export async function renderListings(root, myId, canModerate=false){
     const daysLeft = Math.max(0, Math.ceil((l._expires - now) / 86400000));
     return `<div data-filter-card data-category="${esc(l.category)}" data-search="${esc((l.title+' '+l.category+' '+(l.description||'')+' '+(seller.display_name||'')).toLowerCase())}" class="card stack ${l._highlighted && !l._expired ? 'listing-highlighted' : ''}">
       <div class="row between"><b>${l._highlighted && !l._expired ? '⭐ ' : ''}${esc(l.title)}</b>${l._expired?'<span class="pill alert">Expired</span>':l.sold?'<span class="pill">Sold</span>':'<span class="pill green">Available</span>'}</div>
-      <div class="small muted">${esc(l.category)} · <span style="color:#16a34a;font-weight:700">${esc(l.price)}</span> · listed by ${esc(seller.display_name||'a neighbor')}</div>
+      <div style="color:#16a34a;font-weight:800;font-size:28px;line-height:1.2">${esc(l.price)}</div>
+      <div class="small muted">${esc(l.category)} · listed by ${esc(seller.display_name||'a neighbor')}</div>
       ${photos.length?`<div class="photo-grid">${photos.map(p=>`<img src="${esc(p)}">`).join('')}</div>`:''}
       ${l.video_url?`<video class="listing-video" src="${esc(l.video_url)}" controls playsinline preload="metadata"></video>`:''}
       <p>${esc(l.description||'')}</p>
@@ -78,7 +79,7 @@ export function newListingFormHtml(){
   <form class="card stack" data-form="new-listing" novalidate>
     <label class="f">Title<input name="title" maxlength="80" required></label>
     <label class="f">Category<select name="category">${CATEGORIES.map(c=>`<option>${c}</option>`).join('')}</select></label>
-    <label class="f">Price<input name="price" maxlength="40" required placeholder="$20, free, negotiable..."></label>
+    <label class="f">Price<input name="price" data-money type="text" inputmode="decimal" maxlength="20" required placeholder="$0.00" style="font-size:24px;font-weight:800;color:#16a34a"></label>
     <label class="f">Description<textarea name="description" maxlength="600"></textarea></label>
     <label class="f">Photos<input id="photoFiles" type="file" accept="image/*" multiple></label>
     <label class="f">Video <span class="small muted">(optional, 20 seconds max — watch a short ad to add it)</span><input id="videoFile" type="file" accept="video/*"></label>
@@ -134,12 +135,14 @@ async function earnExtras(photoCount, hasVideo){
 
 export function wireNewListingForm(root, userId, onDone){
   const form = root.querySelector('form[data-form=new-listing]');
+  wireMoneyInputs(form);
   form.addEventListener('submit', async e=>{
     e.preventDefault();
     const errBox = form.querySelector('.err'); errBox.textContent='';
     const d = Object.fromEntries(new FormData(form).entries());
     try{
-      if(!d.title || !d.price) throw new Error('Add a title and a price.');
+      if(!d.title || !(parseMoney(d.price)>=0) || !String(d.price).trim()) throw new Error('Add a title and a price.');
+      d.price = fmtMoney(parseMoney(d.price));
       const blocked = checkFields([d.title, d.description]);
       if(blocked) throw new Error(blocked);
       const fileInput = root.querySelector('#photoFiles');

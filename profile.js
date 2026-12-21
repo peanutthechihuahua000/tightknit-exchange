@@ -1,6 +1,7 @@
 import { supabase } from './supabaseClient.js';
 import { esc } from './auth.js';
 import { checkFields } from './moderation.js';
+import { wireMoneyInputs, parseMoney, fmtMoney } from './deals.js';
 
 export function setupFormHtml(){
   return `<div class="wrap" style="padding-top:30px">
@@ -80,8 +81,8 @@ function serviceBlock(sv={}){
   return `<div class="card stack" data-service style="gap:6px">
     <div class="row" style="gap:6px"><input data-sv-name maxlength="80" placeholder="Service name" value="${esc(sv.name||'')}" style="flex:1"><button class="btn sm danger" type="button" data-remove>✕</button></div>
     <div class="row" style="gap:6px">
-      <input data-sv-price type="number" min="0" step="0.01" placeholder="Price $" value="${sv.price!=null?esc(String(sv.price)):''}" style="flex:1">
-      <input data-sv-price-max type="number" min="0" step="0.01" placeholder="Up to $ (range)" value="${sv.price_max!=null?esc(String(sv.price_max)):''}" style="flex:1">
+      <input data-sv-price data-money type="text" inputmode="decimal" placeholder="Price $0.00" value="${sv.price!=null?esc(fmtMoney(sv.price)):''}" style="flex:1">
+      <input data-sv-price-max data-money type="text" inputmode="decimal" placeholder="Up to $0.00 (range)" value="${sv.price_max!=null?esc(fmtMoney(sv.price_max)):''}" style="flex:1">
     </div>
     <textarea data-sv-desc maxlength="300" placeholder="Description">${esc(sv.description||'')}</textarea>
     <div class="row small" style="gap:12px;flex-wrap:wrap">
@@ -94,10 +95,10 @@ function serviceBlock(sv={}){
 function wireProfessionsEditor(root){
   const box=root.querySelector('#professionsEditor'); if(!box) return;
   let initial=[]; try{ initial=JSON.parse(box.dataset.initial||'[]'); }catch(e){}
-  box.innerHTML=initial.map(professionBlock).join('');
+  box.innerHTML=initial.map(professionBlock).join(''); wireMoneyInputs(box);
   const addBtn=root.querySelector('#addProfessionBtn');
   const refresh=()=>{ addBtn.disabled=box.querySelectorAll('[data-profession]').length>=10; };
-  addBtn.onclick=()=>{ if(box.querySelectorAll('[data-profession]').length<10){ box.insertAdjacentHTML('beforeend',professionBlock()); refresh(); } };
+  addBtn.onclick=()=>{ if(box.querySelectorAll('[data-profession]').length<10){ box.insertAdjacentHTML('beforeend',professionBlock()); wireMoneyInputs(box); refresh(); } };
   box.addEventListener('click',e=>{
     const prof=e.target.closest('[data-profession]');
     if(e.target.closest('[data-remove-prof]')){ prof.remove(); refresh(); return; }
@@ -109,7 +110,7 @@ function wireProfessionsEditor(root){
     }
     if(e.target.closest('[data-add-service]')){
       const c=prof.querySelector('[data-services]');
-      if(c.querySelectorAll('[data-service]').length<50) c.insertAdjacentHTML('beforeend',serviceBlock());
+      if(c.querySelectorAll('[data-service]').length<50){ c.insertAdjacentHTML('beforeend',serviceBlock()); wireMoneyInputs(c); }
     }
   });
   refresh();
@@ -119,8 +120,8 @@ function collectProfessions(root){
     profession:prof.querySelector('[data-prof-name]').value.trim(),
     credentials:[...prof.querySelectorAll('[data-cred]')].slice(0,15).map(i=>({name:i.value.trim()})).filter(c=>c.name),
     services:[...prof.querySelectorAll('[data-service]')].slice(0,50).map(sv=>{
-      const price=parseFloat(sv.querySelector('[data-sv-price]').value);
-      const priceMax=parseFloat(sv.querySelector('[data-sv-price-max]').value);
+      const price=parseMoney(sv.querySelector('[data-sv-price]').value);
+      const priceMax=parseMoney(sv.querySelector('[data-sv-price-max]').value);
       return {
         name:sv.querySelector('[data-sv-name]').value.trim(),
         price:isNaN(price)?null:price,

@@ -1,13 +1,13 @@
 import { supabase } from './supabaseClient.js';
 import { esc } from './auth.js';
 import { getContacts } from './contacts.js';
-import { wireDealButtons, choosePayment, createDeal } from './deals.js';
+import { wireDealButtons, choosePayment, createDeal, fmtMoney } from './deals.js';
 
 export function professionsHtml(professions){
   return (professions||[]).map(p=>`
     <details style="margin-top:6px"><summary style="cursor:pointer"><b>🛠 ${esc(p.profession)}</b></summary>
       ${(p.credentials||[]).length?`<details style="margin:4px 0 4px 14px"><summary style="cursor:pointer" class="small">Licenses / certifications</summary><div class="small" style="margin-left:14px">${p.credentials.map(c=>esc(c.name||c)).join('<br>')}</div></details>`:''}
-      ${(p.services||[]).length?`<details style="margin:4px 0 4px 14px"><summary style="cursor:pointer" class="small">Services</summary><div class="stack" style="margin:6px 0 0 14px;gap:6px">${p.services.map(sv=>`<div class="small"><b>${esc(sv.name)}</b> · ${sv.price!=null?('$'+sv.price+(sv.price_max!=null?'–$'+sv.price_max:'')):'-'}${sv.negotiable?' · Negotiable':''}${sv.cash?' · Cash ok':''}${sv.barter?' · Trade ok':''}${sv.description?`<br><span class="muted">${esc(sv.description)}</span>`:''}</div>`).join('')}</div></details>`:''}
+      ${(p.services||[]).length?`<details style="margin:4px 0 4px 14px"><summary style="cursor:pointer" class="small">Services</summary><div class="stack" style="margin:6px 0 0 14px;gap:6px">${p.services.map(sv=>`<div class="small"><b>${esc(sv.name)}</b> · ${sv.price!=null?`<span style="color:#16a34a;font-weight:700">${fmtMoney(sv.price)}${sv.price_max!=null?'–'+fmtMoney(sv.price_max):''}</span>`:'-'}${sv.negotiable?' · Negotiable':''}${sv.cash?' · Cash ok':''}${sv.barter?' · Trade ok':''}${sv.description?`<br><span class="muted">${esc(sv.description)}</span>`:''}</div>`).join('')}</div></details>`:''}
     </details>`).join('');
 }
 
@@ -68,7 +68,7 @@ function servicePicker(n, services){
     overlay.innerHTML=`<div class="ad-gate-card" style="text-align:left;max-height:88vh;overflow:auto">
       <h2 style="margin-top:0">Request service</h2>
       <div class="stack" style="gap:6px">
-        ${services.length?services.map((sv,i)=>`<label class="row" style="gap:8px"><input type="checkbox" data-svc="${i}"><span><b>${esc(sv.name)}</b> <span class="small muted">${esc(sv.profession)} · ${sv.price!=null?('$'+sv.price+(sv.price_max!=null?'–$'+sv.price_max:'')):'-'}</span></span></label>`).join('')
+        ${services.length?services.map((sv,i)=>`<label class="row" style="gap:8px"><input type="checkbox" data-svc="${i}"><span><b>${esc(sv.name)}</b> <span class="small muted">${esc(sv.profession)} · ${sv.price!=null?`<span style="color:#16a34a;font-weight:700">${fmtMoney(sv.price)}${sv.price_max!=null?'–'+fmtMoney(sv.price_max):''}</span>`:'-'}</span></span></label>`).join('')
         :'<p class="small muted">No services listed yet — write in what you need below.</p>'}
       </div>
       <label class="f" style="margin-top:10px">Anything else?<textarea data-svc-writein maxlength="300" placeholder="Write in what you need"></textarea></label>

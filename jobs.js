@@ -3,7 +3,7 @@ import { esc } from './auth.js';
 import { checkFields } from './moderation.js';
 import { reportButtonHtml, wireReportButtons } from './reports.js';
 import { getContacts } from './contacts.js';
-import { wireDealButtons } from './deals.js';
+import { wireDealButtons, wireMoneyInputs, parseMoney, fmtMoney } from './deals.js';
 
 export const JOB_CATEGORIES = ['General labor','Delivery & driving','Childcare','Pet care','Yard & outdoor','Cleaning','Repair & handy','Tutoring','Moving & hauling','Other'];
 
@@ -66,7 +66,7 @@ export async function renderJobs(root, myId, canModerate=false){
         <span class="pill ${j.filled?'':'green'}">${j.filled?'Filled':'Hiring'}</span>
       </div>
       <b>${esc(j.title)}</b>
-      ${j.pay?`<div class="small">${esc(j.pay)}</div>`:''}
+      ${j.pay?`<div style="color:#16a34a;font-weight:800;font-size:28px;line-height:1.2">${esc(j.pay)}</div>`:''}
       <p>${esc(j.description)}</p>
       <div class="small muted">Posted by ${esc(owner.display_name||'a neighbor')} · ${new Date(j.created_at).toLocaleDateString()}</div>
       ${applySection}
@@ -183,7 +183,7 @@ export function newJobFormHtml(){
   <form class="card stack" data-form="new-job" novalidate>
     <label class="f">Title<input name="title" maxlength="100" required placeholder="e.g. Need help moving a couch this Saturday"></label>
     <label class="f">Category<select name="category">${JOB_CATEGORIES.map(c=>`<option>${c}</option>`).join('')}</select></label>
-    <label class="f">Pay <span class="muted small">(optional — whatever you're offering)</span><input name="pay" maxlength="40" placeholder="e.g. $20/hr or $40 flat"></label>
+    <label class="f">Pay <span class="muted small">(optional)</span><span class="row" style="gap:6px"><input name="pay" data-money type="text" inputmode="decimal" maxlength="20" placeholder="$0.00" style="flex:1;font-size:24px;font-weight:800;color:#16a34a"><select name="pay_per" style="flex:0 0 auto"><option value="">flat</option><option value="/hr">/hr</option></select></span></label>
     <label class="f">Description<textarea name="description" maxlength="600" required></textarea></label>
     <div class="err"></div>
     <button class="btn primary" type="submit">Post job</button>
@@ -192,6 +192,7 @@ export function newJobFormHtml(){
 
 export function wireNewJobForm(root, userId, onDone){
   const form = root.querySelector('form[data-form=new-job]');
+  wireMoneyInputs(form);
   form.addEventListener('submit', async e=>{
     e.preventDefault();
     const errBox = form.querySelector('.err'); errBox.textContent='';
@@ -201,7 +202,7 @@ export function wireNewJobForm(root, userId, onDone){
       const blocked = checkFields([d.title, d.description]);
       if(blocked) throw new Error(blocked);
       const {error} = await supabase.from('jobs').insert({
-        owner_id:userId, title:d.title.trim(), category:d.category, pay:(d.pay||'').trim(), description:d.description.trim()
+        owner_id:userId, title:d.title.trim(), category:d.category, pay:(String(d.pay||'').trim()?fmtMoney(parseMoney(d.pay))+(d.pay_per||''):''), description:d.description.trim()
       });
       if(error) throw error;
       onDone();

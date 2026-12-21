@@ -1,7 +1,7 @@
 import { supabase } from './supabaseClient.js';
 import { esc } from './auth.js';
 import { openNeighborProfile, professionsHtml } from './neighbor.js';
-import { dealActionsHtml, wireDealActions, amountHtml } from './deals.js';
+import { dealActionsHtml, wireDealActions, amountHtml, wireMoneyInput, parseMoney, fmtMoney } from './deals.js';
 
 const MILES_TO_METERS = 1609.34;
 const DEFAULT_CENTER = [39.8283, -98.5795]; // center of the US, used only if we truly have no location yet
@@ -62,8 +62,8 @@ export function mapViewHtml(){
       <button class="icon-btn" id="priceFilterBtn" type="button" title="Filter by price" aria-pressed="false" style="width:auto;padding:0 10px;font-weight:700">$</button>
       <button class="icon-btn" id="locateBtn" type="button" title="Center on my pin">${ICON_LOCATE}</button>
       <div class="price-popover" id="pricePopover" hidden>
-        <label class="f">Min price<input type="number" id="priceMin" min="0" step="1" placeholder="0"></label>
-        <label class="f">Max price<input type="number" id="priceMax" min="0" step="1" placeholder="Any"></label>
+        <label class="f">Min price<input type="text" inputmode="decimal" data-money id="priceMin" placeholder="$0.00"></label>
+        <label class="f">Max price<input type="text" inputmode="decimal" data-money id="priceMax" placeholder="Any"></label>
         <div class="row small" style="gap:8px;margin-top:4px">
           <button class="btn sm" type="button" id="priceClear">Clear</button>
           <button class="btn sm primary" type="button" id="priceApply">Apply</button>
@@ -241,7 +241,7 @@ export async function initMap(root, me, onProfileUpdated){
 
   function priceButtonLabel(){
     if(priceMin==null && priceMax==null) return '$';
-    return `$${priceMin!=null?priceMin:0}\u2013${priceMax!=null?priceMax:'\u221e'}`;
+    return `${priceMin!=null?fmtMoney(priceMin):fmtMoney(0)}\u2013${priceMax!=null?fmtMoney(priceMax):'\u221e'}`;
   }
 
   let loadSeq = 0;
@@ -547,7 +547,7 @@ export async function initMap(root, me, onProfileUpdated){
     root.querySelector('#neighborCount').textContent = `${list.length} neighbor${list.length===1?'':'s'} · within ${radiusMiles} mi`;
     root.querySelector('#neighborList').innerHTML = list.length ? list.map(n=>{
       const profLine = (n.professions||[]).map(p=>esc(p.profession)).join(', ');
-      const _prices=(n.professions||[]).flatMap(p=>(p.services||[]).map(sv=>sv.price).filter(v=>v!=null)); const priceLine=_prices.length?`From $${Math.min(..._prices)}`:'';
+      const _prices=(n.professions||[]).flatMap(p=>(p.services||[]).map(sv=>sv.price).filter(v=>v!=null)); const priceLine=_prices.length?`From ${fmtMoney(Math.min(..._prices))}`:'';
       const reqId = pendingRequests[n.id];
       const del = pendingDeliveries[n.id];
       return `<div class="card ${jobPrompts[n.id]?'kind-jobapp':activeDeals[n.id]?'kind-'+activeDeals[n.id][0].kind:reqId?'kind-contact':''}" data-neighbor-id="${n.id}" ${reqId?`data-contact-req="${reqId}"`:''} style="cursor:pointer" title="View profile">
@@ -557,7 +557,8 @@ export async function initMap(root, me, onProfileUpdated){
         </div>
         ${(jobPrompts[n.id]||[]).map(a=>jobPromptHtml(a,n)).join('')}
         ${(activeDeals[n.id]||[]).map(d=>`<div data-deal-prompt style="margin-top:8px">
-          <div class="small" style="text-align:center;margin-bottom:6px">${esc(d.title)} · ${esc(d.status.replace(/_/g,' '))}${d.amount_cents?' · '+amountHtml(d):''} · pay by ${esc(d.payment_method==='barter'?'trade':d.payment_method)}</div>
+          <div class="small" style="text-align:center">${esc(d.title)} · ${esc(d.status.replace(/_/g,' '))} · pay by ${esc(d.payment_method==='barter'?'trade':d.payment_method)}</div>
+          <div style="text-align:center;margin-bottom:6px">${amountHtml(d)}</div>
           <div class="row" style="gap:6px;flex-wrap:wrap;justify-content:center">${dealActionsHtml(d, me.id, n.display_name, myRated)}</div>
         </div>`).join('')}
         ${reqId?`<div style="margin-top:8px">
@@ -599,9 +600,10 @@ export async function initMap(root, me, onProfileUpdated){
   const priceBtn = root.querySelector('#priceFilterBtn');
   const popover = root.querySelector('#pricePopover');
   priceBtn.addEventListener('click', ()=>{ popover.hidden = !popover.hidden; });
+  wireMoneyInput(root.querySelector('#priceMin')); wireMoneyInput(root.querySelector('#priceMax'));
   root.querySelector('#priceApply').addEventListener('click', ()=>{
-    const minV = root.querySelector('#priceMin').value;
-    const maxV = root.querySelector('#priceMax').value;
+    const minV = root.querySelector('#priceMin').value.replace(/[^0-9.]/g,'');
+    const maxV = root.querySelector('#priceMax').value.replace(/[^0-9.]/g,'');
     priceMin = minV===''? null : Number(minV);
     priceMax = maxV===''? null : Number(maxV);
     priceBtn.textContent = priceButtonLabel();
