@@ -456,7 +456,6 @@ export async function initMap(root, me, onProfileUpdated){
     });
     root.querySelectorAll('[data-job-hire]').forEach(btn=>btn.onclick=async()=>{
       const a=find(btn.dataset.jobHire);
-      if(!confirm('Are you sure you want to hire?')) return;
       const iv=a.interview||{};
       const info=await detailsForm('Hire',[
         {name:'same_location',label:'Same location as interview',type:'checkbox',checked:true,sameAs:iv.location||'',target:'location'},
@@ -482,11 +481,9 @@ export async function initMap(root, me, onProfileUpdated){
       viewedApps.add(a.id); renderList();
     });
     root.querySelectorAll('[data-job-emp-reject]').forEach(btn=>btn.onclick=async()=>{
-      if(!confirm('Are you sure you want to reject?')) return;
       await supabase.from('job_applications').update({stage:'closed',status:'declined'}).eq('id',btn.dataset.jobEmpReject); rerender();
     });
     root.querySelectorAll('[data-job-emp-accept]').forEach(btn=>btn.onclick=async()=>{
-      if(!confirm('Are you sure you want to accept?')) return;
       const a=find(btn.dataset.jobEmpAccept);
       await supabase.from('job_applications').update({stage:a.stage==='hire_sent'?'hired':'interview_accepted'}).eq('id',a.id); rerender();
     });
