@@ -97,6 +97,7 @@ export function mapViewHtml(){
       </div>
     </div>
     <p class="small muted" id="mapHint"></p>
+    <div id="contactRequests" class="stack"></div>
     <h2 id="neighborCount" style="margin-top:18px"></h2>
     <div id="neighborList" class="stack"></div>
   </div>`;
@@ -283,6 +284,60 @@ export async function initMap(root, me, onProfileUpdated){
       .filter(n=> n.distance <= reqRadius)
       .sort((a,b)=> a.distance - b.distance);
     renderList();
+    renderContactRequests();
+  }
+
+
+  async function renderContactRequests(){
+    const box = root.querySelector('#contactRequests'); if(!box) return;
+    const {data: reqs} = await supabase.from('contact_requests')
+      .select('id,requester_id,created_at').eq('target_id', me.id).eq('status','pending')
+      .order('created_at',{ascending:false});
+    if(!reqs || !reqs.length){ box.innerHTML=''; return; }
+    const {data: profs} = await supabase.from('profiles')
+      .select('id,display_name,avatar_url').in('id', reqs.map(r=>r.requester_id));
+    const byId={}; (profs||[]).forEach(p=>byId[p.id]=p);
+    box.innerHTML = reqs.map(r=>{
+      const u=byId[r.requester_id]||{};
+      return `<div class="card stack" data-contact-req="${r.id}" style="gap:6px">
+        <div class="row" style="gap:8px;align-items:center">
+          ${u.avatar_url?`<img src="${esc(u.avatar_url)}" style="width:36px;height:36px;border-radius:50%;object-fit:cover">`:''}
+          <b>${esc(u.display_name||'A neighbor')}</b><span class="small muted">requests contact info</span>
+        </div>
+        <div class="row" style="gap:6px">
+          <button class="btn sm primary" data-req-accept>Accept</button>
+          <button class="btn sm" data-req-decline>Decline</button>
+        </div>
+        <div data-req-options hidden>
+          <div class="row small" style="gap:12px;flex-wrap:wrap">
+            <label class="row"><input type="checkbox" data-share-phone> Phone</label>
+            <label class="row"><input type="checkbox" data-share-email> Email</label>
+            <label class="row"><input type="radio" name="addr-${r.id}" value="" checked> No address</label>
+            <label class="row"><input type="radio" name="addr-${r.id}" value="approximate"> Approximate address</label>
+            <label class="row"><input type="radio" name="addr-${r.id}" value="precise"> Precise address</label>
+          </div>
+          <button class="btn sm primary" data-req-share style="margin-top:6px">Share selected</button>
+        </div>
+      </div>`;
+    }).join('');
+    box.querySelectorAll('[data-contact-req]').forEach(card=>{
+      const id=card.dataset.contactReq;
+      card.querySelector('[data-req-decline]').onclick=async()=>{
+        await supabase.rpc('respond_contact_request',{p_id:id,p_accept:false});
+        renderContactRequests();
+      };
+      card.querySelector('[data-req-accept]').onclick=()=>{
+        card.querySelector('[data-req-options]').hidden=false;
+      };
+      card.querySelector('[data-req-share]').onclick=async()=>{
+        const addr=card.querySelector(`input[name="addr-${id}"]:checked`).value;
+        await supabase.rpc('respond_contact_request',{p_id:id,p_accept:true,
+          p_phone:card.querySelector('[data-share-phone]').checked,
+          p_email:card.querySelector('[data-share-email]').checked,
+          p_address:addr||null});
+        renderContactRequests();
+      };
+    });
   }
 
   function renderList(){

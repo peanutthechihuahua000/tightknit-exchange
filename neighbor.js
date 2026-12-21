@@ -76,7 +76,7 @@ export async function openNeighborProfile(n, myId){
     ${professionsHtml(n.professions)}
     ${n.delivery_driver?'<div>🚗 Delivers for neighbors</div>':''}
     ${n.about?`<p class="small">${esc(n.about)}</p>`:''}
-    <div data-contact class="small muted">Loading contact…</div>
+    <details style="margin-top:8px"><summary style="cursor:pointer"><b>Contact</b></summary><div data-contact class="small" style="margin-top:6px">Loading…</div></details>
     <h3 style="margin:10px 0 4px">Ratings</h3>
     <div data-ratings class="stack" style="gap:2px">Loading…</div>
     <h3 style="margin:10px 0 4px">Public activity</h3>
@@ -98,9 +98,29 @@ export async function openNeighborProfile(n, myId){
     supabase.from('jobs').select('title,created_at').eq('owner_id', n.id).order('created_at',{ascending:false}).limit(5)
   ]);
   const c = contacts[n.id];
-  overlay.querySelector('[data-contact]').innerHTML = c && (c.phone||c.contact_email)
-    ? `${c.phone?`📞 <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a> `:''}${c.contact_email?`✉️ <a href="mailto:${esc(c.contact_email)}">${esc(c.contact_email)}</a>`:''}`
-    : 'No contact info on file yet — ask them to add a phone or email to their profile.';
+  const contactEl = overlay.querySelector('[data-contact]');
+  const {data: myReq} = await supabase.from('contact_requests')
+    .select('status,shared').eq('requester_id', myId).eq('target_id', n.id).maybeSingle();
+  const shared = myReq && myReq.status==='accepted' ? (myReq.shared||{}) : {};
+  const phone = (c&&c.phone) || shared.phone;
+  const email = (c&&c.contact_email) || shared.contact_email;
+  if(phone || email || shared.address){
+    contactEl.innerHTML = `${phone?`📞 <a href="tel:${esc(phone)}">${esc(phone)}</a><br>`:''}${email?`✉️ <a href="mailto:${esc(email)}">${esc(email)}</a><br>`:''}${shared.address?`📍 ${esc(shared.address)}`:''}`;
+  } else if(myReq && myReq.status==='pending'){
+    contactEl.innerHTML = '<span class="muted">Contact request sent — waiting for them.</span>';
+  } else {
+    contactEl.innerHTML = `<div class="row between" style="gap:8px"><span class="muted">${myReq&&myReq.status==='declined'?'They declined to share contact info.':'No contact info on file yet'}</span>${n.id!==myId?'<button class="btn sm primary" data-ask-contact>Ask</button>':''}</div>`;
+    const askBtn = contactEl.querySelector('[data-ask-contact]');
+    if(askBtn) askBtn.onclick = async ()=>{
+      askBtn.disabled = true;
+      const {error} = await supabase.from('contact_requests')
+        .upsert({requester_id:myId, target_id:n.id, status:'pending', shared:null},
+                {onConflict:'requester_id,target_id'});
+      contactEl.innerHTML = error
+        ? `<span class="err">${esc(error.message)}</span>`
+        : '<span class="muted">Contact request sent — waiting for them.</span>';
+    };
+  }
   overlay.querySelector('[data-ratings]').innerHTML = ratingsSummaryHtml(byRole);
   const act = [];
   (listings.data||[]).forEach(l=>act.push(`🛍 Selling: ${esc(l.title)} — ${esc(l.price)}${l.sold?' (sold)':''}`));
