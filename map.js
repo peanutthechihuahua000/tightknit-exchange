@@ -462,6 +462,7 @@ export async function initMap(root, me, onProfileUpdated){
         {name:'location',label:'Work location',value:iv.location||''},
         {name:'same_number',label:'Same number as interview',type:'checkbox',checked:true,sameAs:iv.phone||'',target:'phone'},
         {name:'phone',label:'Employer contact number',type:'tel',value:iv.phone||''},
+        {name:'when',label:'First day start date and time',type:'datetime-local'},
         {name:'bring',label:'What to bring'},
         {name:'wear',label:'Dress code / what to wear'}
       ],'Send hire details');
