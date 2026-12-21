@@ -44,8 +44,8 @@ export function authGateHtml(mode, errorMsg){
     ${isReset?`<p class="small muted">Choose a new password for your account.</p>`:''}
     ${(isSignin||isSignup)?`<label class="f">Email<input name="email" type="email" required autocomplete="email"></label>`:''}
     ${isForgot?`<label class="f">Email<input name="email" type="email" required autocomplete="email"></label>`:''}
-    ${(isSignin||isSignup||isReset)?`<label class="f">${isReset?'New password':'Password'}<input name="password" type="password" required minlength="8" autocomplete="${isSignin?'current-password':'new-password'}"></label>`:''}
-    ${(isSignup||isReset)?`<label class="f">Confirm password<input name="password2" type="password" required minlength="8" autocomplete="new-password"></label>`:''}
+    ${(isSignin||isSignup||isReset)?`<label class="f">${isReset?'New password':'Password'}<input name="password" type="password" required minlength="6" autocomplete="${isSignin?'current-password':'new-password'}"></label>`:''}
+    ${(isSignup||isReset)?`<label class="f">Confirm password<input name="password2" type="password" required minlength="6" autocomplete="new-password"></label>`:''}
     ${isSignup?`<label class="row small"><input type="checkbox" name="tos" required> <span>I am at least 18 years old and I agree to the <a href="/terms.html" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a></span></label>`:''}
     ${(isSignin||isSignup||isReset)?`<label class="row small"><input type="checkbox" id="showPw"> Show password</label>`:''}
     <div class="err">${errorMsg?esc(errorMsg):''}</div>
