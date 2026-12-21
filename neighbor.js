@@ -100,8 +100,10 @@ export async function openNeighborProfile(n, myId){
   const c = contacts[n.id];
   const contactEl = overlay.querySelector('[data-contact]');
   const {data: myReq} = await supabase.from('contact_requests')
-    .select('status,shared').eq('requester_id', myId).eq('target_id', n.id).maybeSingle();
-  const shared = myReq && myReq.status==='accepted' ? (myReq.shared||{}) : {};
+    .select('status,shared,shared_at').eq('requester_id', myId).eq('target_id', n.id).maybeSingle();
+  const expired = myReq && myReq.shared_at && (Date.now()-new Date(myReq.shared_at).getTime() > 5*60*60*1000);
+  const shared = myReq && myReq.status==='accepted' && !expired ? (myReq.shared||{}) : {};
+  if(shared.address && !/[A-Za-z0-9]/.test(shared.address)) shared.address=null;
   const phone = (c&&c.phone) || shared.phone;
   const email = (c&&c.contact_email) || shared.contact_email;
   if(phone || email || shared.address){
@@ -109,7 +111,7 @@ export async function openNeighborProfile(n, myId){
   } else if(myReq && myReq.status==='pending'){
     contactEl.innerHTML = '<span class="muted">Contact request sent — Pending</span>';
   } else {
-    contactEl.innerHTML = `<div class="row between" style="gap:8px"><span class="muted">${myReq&&myReq.status==='declined'?'They declined to share contact info.':'No contact info on file yet'}</span>${n.id!==myId?'<button class="btn sm primary" data-ask-contact>Ask</button>':''}</div>`;
+    contactEl.innerHTML = `<div class="row between" style="gap:8px"><span class="muted">${expired?'Shared contact info expired.':myReq&&myReq.status==='declined'?'They declined to share contact info.':'No contact info on file yet'}</span>${n.id!==myId?'<button class="btn sm primary" data-ask-contact>Ask</button>':''}</div>`;
     const askBtn = contactEl.querySelector('[data-ask-contact]');
     if(askBtn) askBtn.onclick = async ()=>{
       askBtn.disabled = true;
