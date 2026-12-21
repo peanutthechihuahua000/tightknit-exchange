@@ -307,7 +307,7 @@ export async function initMap(root, me, onProfileUpdated){
     });
     const {data: apps} = await supabase.from('job_applications')
       .select('*, jobs!inner(id,title,owner_id)')
-      .in('stage',['applied','proceed','interview_sent','hire_sent']);
+      .in('stage',['applied','proceed','interview_sent','interview_accepted','hire_sent']);
     jobPrompts = {};
     (apps||[]).forEach(a=>{
       const employer = a.jobs.owner_id;
@@ -360,7 +360,7 @@ export async function initMap(root, me, onProfileUpdated){
     if(employer && a.stage==='applied'){
       btns = `<button class="btn sm" data-job-info="${a.id}">Info</button>` +
         (viewed?` <button class="btn sm primary" data-job-proceed="${a.id}">Proceed</button> <button class="btn sm" data-job-ignore="${a.id}">Ignore</button>`:'');
-    } else if(employer && a.stage==='proceed'){
+    } else if(employer && (a.stage==='proceed' || a.stage==='interview_accepted')){
       btns = `<button class="btn sm" data-job-contact="${a.id}">Contact</button> <button class="btn sm primary" data-job-interview="${a.id}">Interview</button> <button class="btn sm" data-job-reject="${a.id}">Reject</button> <button class="btn sm" data-job-hire="${a.id}" style="background:#22c55e;color:#fff">Hire</button>`;
     } else if(!employer && (a.stage==='interview_sent' || a.stage==='hire_sent')){
       btns = `<button class="btn sm" data-job-view="${a.id}">View</button>` +
