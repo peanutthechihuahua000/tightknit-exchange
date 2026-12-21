@@ -14,6 +14,7 @@ import { pushHtml, wirePush } from './push.js';
 let session = null;
 let profile = null;
 let profileLoadSeq = 0; // guards against stale profile after account switch
+let profileState = 'idle'; // idle | loading | ready | setup | error — setup only after confirmed no profile
 let tab = 'map';
 let subview = null; // 'new-listing' | 'new-alert' | 'new-job' | null
 let missionOpen = false;
@@ -87,19 +88,43 @@ async function loadProfileAndRender(){
   // Account switched (or signed out): never show the previous
   // account's profile/admin panel while the new one loads.
   if(!profile || profile.id !== userId) profile = null;
-  if(userId){
-    render(); // loading/setup state, not the old account
+  if(!userId){ profileState = 'idle'; if(seq === profileLoadSeq) render(); return; }
+  if(profile){ profileState = 'ready'; render(); }
+  else { profileState = 'loading'; render(); } // Loading, NOT setup, while we check
+  // Retry before ever showing setup: a slow/failed profile fetch must not
+  // look like "no profile yet" to someone who already has an account.
+  // Setup shows only after the server confirms (twice) there is no row.
+  let confirmedNull = 0;
+  for(let attempt = 0; attempt < 4; attempt++){
+    if(seq !== profileLoadSeq) return;
     try{
-      const fresh = await withTimeout(getMyProfile(userId), 10000, null);
-      if(seq !== profileLoadSeq) return; // a newer switch happened
-      // Only accept a profile that belongs to the signed-in user.
-      profile = (fresh && fresh.id === userId) ? fresh : null;
+      const fresh = await withTimeout(getMyProfile(userId), 10000, '__timeout__');
+      if(seq !== profileLoadSeq) return;
+      if(fresh === '__timeout__') throw new Error('profile load timed out');
+      if(fresh && fresh.id === userId){
+        profile = fresh; profileState = 'ready';
+        if(seq === profileLoadSeq) render();
+        return;
+      }
+      // Server answered: no profile row for this account.
+      confirmedNull++;
+      if(confirmedNull >= 2){
+        profile = null; profileState = 'setup';
+        if(seq === profileLoadSeq) render();
+        return;
+      }
     }catch(e){
       if(seq !== profileLoadSeq) return;
-      profile = null;
+      // Error/timeout is not proof of no profile — keep retrying, and if
+      // we already have this account's profile, just keep using it.
+      if(profile && profile.id === userId){ profileState = 'ready'; return; }
     }
+    await new Promise(res=>setTimeout(res, 700 * (attempt + 1)));
   }
-  if(seq === profileLoadSeq) render();
+  if(seq !== profileLoadSeq) return;
+  if(profile && profile.id === userId){ profileState = 'ready'; render(); return; }
+  profileState = 'error'; // offer Retry instead of wrongly showing setup
+  render();
 }
 
 async function handleAuthDone(result){
@@ -129,8 +154,18 @@ function render(){
     return;
   }
   if(!profile){
-    app.innerHTML = setupFormHtml();
-    wireSetupForm(app, session.user.id, async ()=>{ toast('Welcome to Tightknit Exchange!'); await loadProfileAndRender(); });
+    if(profileState === 'setup'){
+      app.innerHTML = setupFormHtml();
+      wireSetupForm(app, session.user.id, async ()=>{ toast('Welcome to Tightknit Exchange!'); await loadProfileAndRender(); });
+    }else if(profileState === 'error'){
+      app.innerHTML = `<div class="wrap" style="padding-top:30px"><div class="card stack">
+        <p>Couldn't load your profile. Check your connection and try again.</p>
+        <button class="btn primary" id="profileRetryBtn" type="button">Retry</button></div></div>`;
+      const rb = app.querySelector('#profileRetryBtn');
+      if(rb) rb.addEventListener('click', ()=>loadProfileAndRender());
+    }else{
+      app.innerHTML = `<div class="wrap" style="padding-top:30px"><p class="muted">Loading…</p></div>`;
+    }
     return;
   }
   app.innerHTML = shellHtml();

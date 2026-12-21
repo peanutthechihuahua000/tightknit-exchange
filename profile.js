@@ -9,10 +9,12 @@ export function setupFormHtml(){
   <form class="card stack" data-form="setup" novalidate>
     <label class="f">Username <span class="muted small">(letters, numbers, underscores)</span><input name="username" maxlength="20" required pattern="[A-Za-z0-9_]{3,20}"></label>
     <label class="f">Display name<input name="display_name" maxlength="40" required></label>
-    <label class="f">City<input name="city" maxlength="60" placeholder="City, ST"></label>
     <label class="f">ZIP<input name="zip" maxlength="10" inputmode="numeric" placeholder="ZIP"></label>
+    <div class="row"><img class="avatar" id="setupAvatarPreview" style="width:64px;height:64px;visibility:hidden" alt="">
+      <label class="f" style="flex:1">Profile picture<input id="setupAvatarFile" type="file" accept="image/*"></label></div>
     <div class="err"></div>
     <button class="btn primary" type="submit">Continue</button>
+    <button class="btn" type="button" id="setupSkipBtn">Skip picture</button>
   </form></div>`;
 }
 
@@ -144,6 +146,17 @@ async function geocodePlace(q){
 }
 export function wireSetupForm(root, userId, onSaved){
   const form = root.querySelector('form[data-form=setup]');
+  const fileInput = root.querySelector('#setupAvatarFile');
+  const preview = root.querySelector('#setupAvatarPreview');
+  if(fileInput) fileInput.addEventListener('change', ()=>{
+    const file = fileInput.files[0];
+    if(file && preview){ preview.src = URL.createObjectURL(file); preview.style.visibility='visible'; }
+  });
+  const skipBtn = root.querySelector('#setupSkipBtn');
+  if(skipBtn) skipBtn.addEventListener('click', ()=>{
+    form.dataset.skipPicture = '1';
+    form.requestSubmit();
+  });
   form.addEventListener('submit', async e=>{
     e.preventDefault();
     const errBox = form.querySelector('.err');
@@ -153,13 +166,26 @@ export function wireSetupForm(root, userId, onSaved){
       if(!/^[A-Za-z0-9_]{3,20}$/.test(d.username)) throw new Error('Usernames use 3-20 letters, numbers or underscores.');
       const blockedSetup = checkFields([d.username, d.display_name]);
       if(blockedSetup) throw new Error(blockedSetup);
-      const place=[d.city,d.zip].filter(Boolean).join(' ').trim();
-      const geo=place?await geocodePlace(place):null;
+      const zip=(d.zip||'').trim();
+      const geo=zip?await geocodePlace(zip):null;
       const {error} = await supabase.from('profiles').insert({
         id:userId, username:d.username, display_name:d.display_name,
-        city:(d.city||'').trim()||null, ...(geo?{lat:geo.lat,lng:geo.lng}:{})
+        ...(geo?{lat:geo.lat,lng:geo.lng}:{})
       });
-      if(error) throw error;
+      if(error){
+        // Profile may already exist (setup shown in error) — if so, just
+        // reload into the app instead of trapping them on this form.
+        const {data:existing} = await supabase.from('profiles').select('id').eq('id', userId).maybeSingle();
+        if(existing){ onSaved(); return; }
+        throw error;
+      }
+      const file = (form.dataset.skipPicture==='1' || !fileInput) ? null : fileInput.files[0];
+      if(file){
+        try{
+          const url = await uploadAvatar(userId, file) + '?v=' + Date.now();
+          await supabase.from('profiles').update({avatar_url:url}).eq('id', userId);
+        }catch(picErr){ /* picture is optional — never block account setup */ }
+      }
       onSaved();
     }catch(err){ errBox.textContent = err.message || 'Could not save your profile.'; }
   });
