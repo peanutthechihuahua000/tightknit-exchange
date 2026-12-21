@@ -78,7 +78,15 @@ export async function promptRating(deal, myId){
 }
 
 export function myDealsHtml(){
-  return `<div class="wrap"><div class="card stack"><h2 style="margin:0">My deals</h2><button class="btn" id="payoutSetupBtn">💳 Set up card payouts</button><details><summary style="font-size:1.1em;font-weight:700;cursor:pointer">My deals list</summary><div id="myDeals" class="stack" style="margin-top:10px"><p class="small muted">Loading…</p></div></details></div></div>`;
+  return `<div class="wrap"><div class="card stack">
+    <details><summary style="font-size:1.25em;font-weight:700;cursor:pointer">Payments</summary>
+      <div class="stack" style="margin-top:10px">
+        <button class="btn" id="payoutSetupBtn">💳 Set up / edit card payouts</button>
+        <button class="btn" id="payoutRemoveBtn">Remove payout info</button>
+      </div>
+    </details>
+    <details><summary style="font-size:1.25em;font-weight:700;cursor:pointer">My deals</summary><div id="myDeals" class="stack" style="margin-top:10px"><p class="small muted">Loading…</p></div></details>
+  </div></div>`;
 }
 
 export async function renderMyDeals(root, myId, onChanged){
@@ -87,6 +95,14 @@ export async function renderMyDeals(root, myId, onChanged){
     payoutBtn.disabled = true;
     try{ await startPayoutSetup(); }
     catch(e){ toast(e.message || 'Payout setup could not start.'); payoutBtn.disabled = false; }
+  };
+  const removeBtn = root.querySelector('#payoutRemoveBtn');
+  if(removeBtn) removeBtn.onclick = async ()=>{
+    if(!confirm('Remove your payout info from Tightknit? You will not be able to receive card payments until you set it up again.')) return;
+    removeBtn.disabled = true;
+    const {error} = await supabase.from('profiles').update({stripe_account_id:null}).eq('id', myId);
+    if(error){ toast('Could not remove payout info: ' + error.message); removeBtn.disabled = false; }
+    else toast('Payout info removed.');
   };
   const box = root.querySelector('#myDeals');
   if(!box) return;
