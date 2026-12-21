@@ -121,11 +121,11 @@ export function dealActionsHtml(d, myId, otherName, rated){
     else if(d.status==='active')
       actions = `<button class="btn sm primary" data-deal-act="finish" data-id="${d.id}">Mark finished</button> <button class="btn sm" data-deal-act="cancel" data-id="${d.id}">Cancel deal</button>`;
     else if(d.status==='awaiting_confirmation' && d.payment_method==='card' && d.amount_cents && !d.paid)
-      actions = `<span class="pill">Payment first, then confirm finished</span> <button class="btn sm" data-deal-act="cancel" data-id="${d.id}">Cancel deal</button>`;
+      actions = `<span class="pill">Payment first, then confirm finished</span> <button class="btn sm" data-deal-act="cancel" data-confirm-cancel="1" data-id="${d.id}">Cancel</button>`;
     else if(d.status==='awaiting_confirmation' && d.finished_by!==myId)
-      actions = `<button class="btn sm primary" data-deal-act="confirm" data-id="${d.id}">Confirm finished</button>`;
+      actions = `<button class="btn sm primary" data-deal-act="confirm" data-id="${d.id}">Confirm finished</button> <button class="btn sm" data-deal-act="cancel" data-confirm-cancel="1" data-id="${d.id}">Cancel</button>`;
     else if(d.status==='awaiting_confirmation')
-      actions = `<span class="pill">Waiting for ${esc(names[otherId]||'them')} to confirm it's finished</span>`;
+      actions = `<span class="pill">Waiting for ${esc(names[otherId]||'them')} to confirm it's finished</span> <button class="btn sm" data-deal-act="cancel" data-confirm-cancel="1" data-id="${d.id}">Cancel</button>`;
     else if(d.status==='completed' && !rated.has(d.id))
       actions = `<button class="btn sm primary" data-deal-act="rate" data-id="${d.id}">Rate ${esc(names[otherId]||'them')}</button> <button class="btn sm" data-deal-act="skip-rate" data-id="${d.id}">Skip</button>`;
     if(d.kind==='delivery' && myRole==='driver' && d.status==='active'){
@@ -355,6 +355,11 @@ export function wireDealActions(container, deals, myId, names, rerender){
     e.stopPropagation();
     const deal = deals.find(d=>d.id===b.dataset.id);
     const act = b.dataset.dealAct;
+    if(act==='cancel' && b.dataset.confirmCancel && b.dataset.armed!=='1'){
+      b.dataset.armed='1'; b.textContent='Are you sure? Tap again to cancel';
+      setTimeout(()=>{ b.dataset.armed=''; b.textContent='Cancel'; },4000);
+      return;
+    }
     b.disabled = true;
     try{
       if(act==='view-trade'){ showTradeOffer(deal, names[deal.party_a===myId?deal.party_b:deal.party_a]); b.disabled=false; return; }
@@ -367,7 +372,11 @@ export function wireDealActions(container, deals, myId, names, rerender){
           await supabase.from('deals').update({status:'active'}).eq('id', deal.id);
         }
       }
-      else if(act==='decline' || act==='cancel') await supabase.from('deals').update({status:'cancelled'}).eq('id', deal.id);
+      else if(act==='decline' || act==='cancel'){
+        const {data:cancelled,error:cancelErr} = await supabase.from('deals').update({status:'cancelled'}).eq('id', deal.id).select('id');
+        if(cancelErr) throw cancelErr;
+        if(!cancelled || !cancelled.length) throw new Error('Could not cancel that deal.');
+      }
       else if(act==='finish') await supabase.from('deals').update({status:'awaiting_confirmation', finished_by:myId}).eq('id', deal.id);
       else if(act==='confirm'){
         await supabase.from('deals').update({status:'completed'}).eq('id', deal.id);
