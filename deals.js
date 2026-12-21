@@ -78,7 +78,7 @@ export async function promptRating(deal, myId){
 }
 
 export function myDealsHtml(){
-  return `<div class="wrap"><div class="card stack"><h2 style="margin:0">My deals</h2><p class="small muted">Want to receive card payments? Set up payouts once with Stripe.</p><button class="btn" id="payoutSetupBtn">💳 Set up card payouts</button><div id="myDeals"><p class="small muted">Loading…</p></div></div></div>`;
+  return `<div class="wrap"><div class="card stack"><h2 style="margin:0">My deals</h2><p class="small muted">Want to receive card payments? Set up payouts once with Stripe.</p><button class="btn" id="payoutSetupBtn">💳 Set up card payouts</button><details><summary style="font-size:1.1em;font-weight:700;cursor:pointer">My deals list ▾</summary><div id="myDeals" class="stack" style="margin-top:10px"><p class="small muted">Loading…</p></div></details></div></div>`;
 }
 
 export async function renderMyDeals(root, myId, onChanged){
@@ -94,16 +94,16 @@ export async function renderMyDeals(root, myId, onChanged){
     supabase.from('deals').select('*').or(`party_a.eq.${myId},party_b.eq.${myId}`).order('created_at',{ascending:false}).limit(50),
     supabase.from('ratings').select('deal_id').eq('rater_id', myId)
   ]);
-  if(error){ box.innerHTML = `<h2 style="margin:0">My deals</h2><p class="err">${esc(error.message)}</p>`; return; }
+  if(error){ box.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
   const rated = new Set((myRatings||[]).map(r=>r.deal_id));
   if(!deals.length){
-    box.innerHTML = `<h2 style="margin:0">My deals</h2><p class="small muted">No deals yet. Request to buy on a listing, hire a provider from their profile, or start a job — when it's finished and both sides confirm, you'll each get one optional rating prompt. Or just contact each other off the app and skip all this.</p>`;
+    box.innerHTML = `<p class="small muted">No deals yet. Request to buy on a listing, hire a provider from their profile, or start a job — when it's finished and both sides confirm, you'll each get one optional rating prompt. Or just contact each other off the app and skip all this.</p>`;
     return;
   }
   const ids = [...new Set(deals.map(d=>d.party_a===myId?d.party_b:d.party_a))];
   const {data: profs} = await supabase.from('profiles').select('id,display_name').in('id', ids);
   const names = {}; (profs||[]).forEach(p=>names[p.id]=p.display_name);
-  box.innerHTML = `<h2 style="margin:0">My deals</h2>` + deals.map(d=>{
+  box.innerHTML = deals.map(d=>{
     const otherId = d.party_a===myId?d.party_b:d.party_a;
     const myRole = d.party_a===myId?d.role_a:d.role_b;
     const iRequested = d.party_a===myId;

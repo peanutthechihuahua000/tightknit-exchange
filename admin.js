@@ -20,12 +20,12 @@ export function adminPanelHtml(profile) {
     <h1>🛡️ ${role} panel</h1>
     <p class="small muted">Reports, members, suspensions${profile.is_admin ? ', bans, and moderator promotion' : ''}. Every action is logged and emailed to the owner.</p>
     <div id="adminReports" class="stack"><p class="muted small">Loading reports…</p></div>
-    <h2 style="margin-top:20px">All members</h2>
+    <details style="margin-top:20px"><summary style="font-size:1.25em;font-weight:700;cursor:pointer">All members ▾</summary>
     <p class="small muted">Everyone with an account, whether or not they show a pin on the map. Street addresses and exact locations are never shown here.</p>
     <input id="adminMemberSearch" type="search" placeholder="Search name, username, email, city, service…" style="margin-bottom:10px">
-    <div id="adminMembers" class="stack"><p class="muted small">Loading members…</p></div>
-    <h2 style="margin-top:20px">Recent actions</h2>
-    <div id="adminActions" class="stack"><p class="muted small">Loading…</p></div>
+    <div id="adminMembers" class="stack"><p class="muted small">Loading members…</p></div></details>
+    <details style="margin-top:20px"><summary style="font-size:1.25em;font-weight:700;cursor:pointer">Recent actions ▾</summary>
+    <div id="adminActions" class="stack" style="margin-top:10px"><p class="muted small">Loading…</p></div></details>
   </div>`;
 }
 
