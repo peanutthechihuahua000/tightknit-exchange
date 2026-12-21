@@ -1,0 +1,12 @@
+-- Allow owners (and admin/moderators) to delete own listings/jobs, employer reject applications
+alter table public.listings enable row level security;
+alter table public.jobs enable row level security;
+alter table public.job_applications enable row level security;
+drop policy if exists "owners delete listings" on public.listings;
+create policy "owners delete listings" on public.listings for delete to authenticated
+using (owner_id = auth.uid() or exists (select 1 from public.profiles p where p.id=auth.uid() and (p.is_admin or p.is_moderator)));
+drop policy if exists "owners delete jobs" on public.jobs;
+create policy "owners delete jobs" on public.jobs for delete to authenticated
+using (owner_id = auth.uid() or exists (select 1 from public.profiles p where p.id=auth.uid() and (p.is_admin or p.is_moderator)));
+grant delete on public.listings, public.jobs to authenticated;
+grant update on public.job_applications to authenticated;
