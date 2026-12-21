@@ -305,9 +305,11 @@ export async function initMap(root, me, onProfileUpdated){
         await loadContactRequests(); renderList();
       };
       card.querySelector('[data-req-accept]').onclick=()=>{
-        card.querySelector('[data-req-options]').hidden=false;
+        const opts=card.querySelector('[data-req-options]');
+        opts.hidden=!opts.hidden;
       };
-      card.querySelector('[data-req-share]').onclick=async()=>{
+      card.querySelector('[data-req-share]').onclick=async(e)=>{
+        e.target.disabled=true; e.target.textContent='Sharing…';
         const addr=card.querySelector(`input[name="addr-${id}"]:checked`).value;
         await supabase.rpc('respond_contact_request',{p_id:id,p_accept:true,
           p_phone:card.querySelector('[data-share-phone]').checked,
@@ -385,9 +387,9 @@ export async function initMap(root, me, onProfileUpdated){
             <div class="row small" style="gap:12px;flex-wrap:wrap">
               <label class="row"><input type="checkbox" data-share-phone> Phone</label>
               <label class="row"><input type="checkbox" data-share-email> Email</label>
-              <label class="row"><input type="radio" name="addr-${reqId}" value="" checked> No address</label>
-              <label class="row"><input type="radio" name="addr-${reqId}" value="approximate"> Approximate address</label>
-              <label class="row"><input type="radio" name="addr-${reqId}" value="precise"> Precise address</label>
+              </div><div class="row small" style="gap:12px;flex-wrap:nowrap;margin-top:6px"><label class="row"><input type="radio" name="addr-${reqId}" value="" checked> None</label>
+              <label class="row"><input type="radio" name="addr-${reqId}" value="approximate"> Approx.</label>
+              <label class="row"><input type="radio" name="addr-${reqId}" value="precise"> Precise</label>
             </div>
             <button class="btn sm primary" data-req-share style="margin-top:6px;width:100%">Share selected</button>
           </div>
