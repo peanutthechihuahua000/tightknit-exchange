@@ -107,7 +107,7 @@ export async function openNeighborProfile(n, myId){
   if(phone || email || shared.address){
     contactEl.innerHTML = `${phone?`📞 <a href="tel:${esc(phone)}">${esc(phone)}</a><br>`:''}${email?`✉️ <a href="mailto:${esc(email)}">${esc(email)}</a><br>`:''}${shared.address?`📍 ${esc(shared.address)}`:''}`;
   } else if(myReq && myReq.status==='pending'){
-    contactEl.innerHTML = '<span class="muted">Contact request sent — waiting for them.</span>';
+    contactEl.innerHTML = '<span class="muted">Contact request sent — Pending</span>';
   } else {
     contactEl.innerHTML = `<div class="row between" style="gap:8px"><span class="muted">${myReq&&myReq.status==='declined'?'They declined to share contact info.':'No contact info on file yet'}</span>${n.id!==myId?'<button class="btn sm primary" data-ask-contact>Ask</button>':''}</div>`;
     const askBtn = contactEl.querySelector('[data-ask-contact]');
@@ -118,7 +118,7 @@ export async function openNeighborProfile(n, myId){
                 {onConflict:'requester_id,target_id'});
       contactEl.innerHTML = error
         ? `<span class="err">${esc(error.message)}</span>`
-        : '<span class="muted">Contact request sent — waiting for them.</span>';
+        : '<span class="muted">Contact request sent — Pending</span>';
     };
   }
   overlay.querySelector('[data-ratings]').innerHTML = ratingsSummaryHtml(byRole);

@@ -299,14 +299,14 @@ export async function initMap(root, me, onProfileUpdated){
     const byId={}; (profs||[]).forEach(p=>byId[p.id]=p);
     box.innerHTML = reqs.map(r=>{
       const u=byId[r.requester_id]||{};
-      return `<div class="card stack" data-contact-req="${r.id}" style="gap:6px">
+      return `<div class="card stack contact-pending" data-contact-req="${r.id}" style="gap:6px">
         <div class="row" style="gap:8px;align-items:center">
           ${u.avatar_url?`<img src="${esc(u.avatar_url)}" style="width:36px;height:36px;border-radius:50%;object-fit:cover">`:''}
           <b>${esc(u.display_name||'A neighbor')}</b><span class="small muted">requests contact info</span>
         </div>
         <div class="row" style="gap:6px">
-          <button class="btn sm primary" data-req-accept>Accept</button>
-          <button class="btn sm" data-req-decline>Decline</button>
+          <button class="btn sm primary" data-req-accept>Share</button>
+          <button class="btn sm" data-req-decline>Ignore</button>
         </div>
         <div data-req-options hidden>
           <div class="row small" style="gap:12px;flex-wrap:wrap">
