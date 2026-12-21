@@ -11,10 +11,11 @@ import { esc } from './auth.js';
 // employer/employee, driver/client). Nobody has to use this — people can
 // always just contact each other off Tightknit Exchange and skip it.
 
-export async function createDeal({myId, otherId, myRole, otherRole, kind, title}){
+export async function createDeal({myId, otherId, myRole, otherRole, kind, title, paymentMethod='card', amountCents=null}){
   const {data, error} = await supabase.from('deals').insert({
     party_a: myId, party_b: otherId, role_a: myRole, role_b: otherRole,
-    kind, title, status: 'requested'
+    kind, title, status: 'requested',
+    payment_method: paymentMethod, amount_cents: amountCents
   }).select().single();
   if(error) throw error;
   return data;
@@ -28,9 +29,12 @@ export function wireDealButtons(root, myId, onDone){
   root.querySelectorAll('[data-deal]').forEach(b=>b.addEventListener('click', async ()=>{
     b.disabled = true;
     try{
+      const choice = await choosePayment(b.dataset.title);
+      if(!choice){ b.disabled = false; return; }
       await createDeal({
         myId, otherId: b.dataset.other, myRole: b.dataset.myrole,
-        otherRole: b.dataset.otherrole, kind: b.dataset.kind, title: b.dataset.title
+        otherRole: b.dataset.otherrole, kind: b.dataset.kind, title: b.dataset.title,
+        paymentMethod: choice.method, amountCents: choice.amountCents
       });
       b.textContent = 'Requested ✓ — see Me tab';
       if(onDone) onDone();
@@ -116,9 +120,14 @@ export async function renderMyDeals(root, myId, onChanged){
       actions = `<span class="pill">Waiting for ${esc(names[otherId]||'them')} to confirm it's finished</span>`;
     else if(d.status==='completed' && !rated.has(d.id))
       actions = `<button class="btn sm primary" data-deal-act="rate" data-id="${d.id}">Rate ${esc(names[otherId]||'them')}</button> <button class="btn sm" data-deal-act="skip-rate" data-id="${d.id}">Skip</button>`;
+    const payerRoles = ['buyer','client','employer'];
+    if(d.payment_method==='card' && d.amount_cents && !d.paid && payerRoles.includes(myRole) && ['active','awaiting_confirmation','completed'].includes(d.status)){
+      const fee = Math.round(d.amount_cents*0.029)+30;
+      actions += `${actions?' ':''}<button class="btn sm primary" data-deal-act="pay" data-id="${d.id}">💳 Pay $${((d.amount_cents+fee)/100).toFixed(2)} by card</button>`;
+    }
     return `<div class="card stack" style="gap:4px">
       <div class="row between"><b>${esc(d.title)}</b><span class="pill">${esc(d.status.replace(/_/g,' '))}</span></div>
-      <div class="small muted">With ${esc(names[otherId]||'a neighbor')} · you are the ${roleName(myRole).toLowerCase()}</div>
+      <div class="small muted">With ${esc(names[otherId]||'a neighbor')} · you are the ${roleName(myRole).toLowerCase()}${d.payment_method?` · pay by ${esc(d.payment_method)}`:''}${d.amount_cents?` · $${(d.amount_cents/100).toFixed(2)}`:''}${d.paid?' · PAID ✓':''}</div>
       ${actions?`<div class="row" style="gap:6px;flex-wrap:wrap">${actions}</div>`:''}
     </div>`;
   }).join('');
@@ -127,7 +136,8 @@ export async function renderMyDeals(root, myId, onChanged){
     const act = b.dataset.dealAct;
     b.disabled = true;
     try{
-      if(act==='accept') await supabase.from('deals').update({status:'active'}).eq('id', deal.id);
+      if(act==='pay'){ await startCardPayment(deal.id); return; }
+      else if(act==='accept') await supabase.from('deals').update({status:'active'}).eq('id', deal.id);
       else if(act==='decline' || act==='cancel') await supabase.from('deals').update({status:'cancelled'}).eq('id', deal.id);
       else if(act==='finish') await supabase.from('deals').update({status:'awaiting_confirmation', finished_by:myId}).eq('id', deal.id);
       else if(act==='confirm'){
@@ -144,4 +154,49 @@ export async function renderMyDeals(root, myId, onChanged){
       if(onChanged) onChanged();
     }catch(err){ alert(err.message); b.disabled = false; }
   }));
+}
+
+// Payment choice: card is the default. Buyer/client covers the card fee
+// (2.9% + 30c) so the seller/provider receives the full agreed amount.
+export function choosePayment(title){
+  return new Promise(resolve=>{
+    const overlay = document.createElement('div');
+    overlay.className = 'ad-gate-overlay';
+    overlay.innerHTML = `<div class="ad-gate-card" style="text-align:left">
+      <h2 style="margin-top:0">${esc(title)}</h2>
+      <label class="f">Agreed amount ($)<input data-amount type="number" min="0" step="0.01" placeholder="e.g. 50"></label>
+      <div class="stack" style="gap:6px;margin:10px 0">
+        <label class="row"><input type="radio" name="paymethod" value="card" checked> 💳 Card <span class="small muted">(default — buyer/client covers the card fee, seller gets the full amount)</span></label>
+        <label class="row"><input type="radio" name="paymethod" value="cash"> 💵 Cash</label>
+        <label class="row"><input type="radio" name="paymethod" value="barter"> 🤝 Barter</label>
+      </div>
+      <div class="small muted" data-fee></div>
+      <button class="btn primary" data-go>Send request</button>
+      <button class="btn" data-cancel>Cancel</button>
+    </div>`;
+    document.body.appendChild(overlay);
+    const amountEl = overlay.querySelector('[data-amount]');
+    const feeEl = overlay.querySelector('[data-fee]');
+    const updateFee = ()=>{
+      const amt = parseFloat(amountEl.value);
+      const method = overlay.querySelector('input[name=paymethod]:checked').value;
+      if(method==='card' && amt>0){
+        const fee = amt*0.029 + 0.30;
+        feeEl.textContent = `Card total: $${(amt+fee).toFixed(2)} (includes $${fee.toFixed(2)} card fee). Seller receives $${amt.toFixed(2)}.`;
+      } else feeEl.textContent = '';
+    };
+    amountEl.addEventListener('input', updateFee);
+    overlay.querySelectorAll('input[name=paymethod]').forEach(r=>r.addEventListener('change', updateFee));
+    overlay.querySelector('[data-cancel]').addEventListener('click', ()=>{ overlay.remove(); resolve(null); });
+    overlay.querySelector('[data-go]').addEventListener('click', ()=>{
+      const amt = parseFloat(amountEl.value);
+      const method = overlay.querySelector('input[name=paymethod]:checked')?.value || 'card';
+      if(method==='card' && !(amt>0)){ feeEl.textContent = 'Enter the agreed amount for card payment.'; amountEl.focus(); return; }
+      overlay.remove();
+      resolve({
+        method,
+        amountCents: amt>0 ? Math.round(amt*100) : null
+      });
+    });
+  });
 }
