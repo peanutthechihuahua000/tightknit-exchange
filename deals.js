@@ -126,7 +126,7 @@ export async function renderMyDeals(root, myId, onChanged){
       actions = `<button class="btn sm primary" data-deal-act="rate" data-id="${d.id}">Rate ${esc(names[otherId]||'them')}</button> <button class="btn sm" data-deal-act="skip-rate" data-id="${d.id}">Skip</button>`;
     const payerRoles = ['buyer','client','employer'];
     if(d.payment_method==='card' && d.amount_cents && !d.paid && payerRoles.includes(myRole) && ['active','awaiting_confirmation','completed'].includes(d.status)){
-      const fee = Math.round(d.amount_cents*0.029)+30;
+      const fee = Math.round(d.amount_cents*0.029)+30+Math.round(d.amount_cents*0.02);
       actions += `${actions?' ':''}<button class="btn sm primary" data-deal-act="pay" data-id="${d.id}">💳 Pay $${((d.amount_cents+fee)/100).toFixed(2)} by card</button>`;
     }
     return `<div class="card stack" style="gap:4px">
@@ -185,8 +185,8 @@ export function choosePayment(title){
       const amt = parseFloat(amountEl.value);
       const method = overlay.querySelector('input[name=paymethod]:checked').value;
       if(method==='card' && amt>0){
-        const fee = amt*0.029 + 0.30;
-        feeEl.textContent = `Card total: $${(amt+fee).toFixed(2)} (includes $${fee.toFixed(2)} card fee). Seller receives $${amt.toFixed(2)}.`;
+        const fee = amt*0.029 + 0.30 + amt*0.02;
+        feeEl.textContent = `Card total: $${(amt+fee).toFixed(2)} (includes $${fee.toFixed(2)} card + Tightknit fee). Seller receives $${amt.toFixed(2)}.`;
       } else feeEl.textContent = '';
     };
     amountEl.addEventListener('input', updateFee);
