@@ -7,7 +7,7 @@ export function professionsHtml(professions){
   return (professions||[]).map(p=>`
     <details style="margin-top:6px"><summary style="cursor:pointer"><b>🛠 ${esc(p.profession)}</b></summary>
       ${(p.credentials||[]).length?`<details style="margin:4px 0 4px 14px"><summary style="cursor:pointer" class="small">Licenses / certifications</summary><div class="small" style="margin-left:14px">${p.credentials.map(c=>esc(c.name||c)).join('<br>')}</div></details>`:''}
-      ${(p.services||[]).length?`<details style="margin:4px 0 4px 14px"><summary style="cursor:pointer" class="small">Services</summary><div class="stack" style="margin:6px 0 0 14px;gap:6px">${p.services.map(sv=>`<div class="small"><b>${esc(sv.name)}</b> · ${sv.price!=null?('$'+sv.price+(sv.price_max!=null?'–$'+sv.price_max:'')):'-'}${sv.negotiable?' · Negotiable':''}${sv.cash?' · Cash ok':''}${sv.barter?' · Barter ok':''}${sv.description?`<br><span class="muted">${esc(sv.description)}</span>`:''}</div>`).join('')}</div></details>`:''}
+      ${(p.services||[]).length?`<details style="margin:4px 0 4px 14px"><summary style="cursor:pointer" class="small">Services</summary><div class="stack" style="margin:6px 0 0 14px;gap:6px">${p.services.map(sv=>`<div class="small"><b>${esc(sv.name)}</b> · ${sv.price!=null?('$'+sv.price+(sv.price_max!=null?'–$'+sv.price_max:'')):'-'}${sv.negotiable?' · Negotiable':''}${sv.cash?' · Cash ok':''}${sv.barter?' · Trade ok':''}${sv.description?`<br><span class="muted">${esc(sv.description)}</span>`:''}</div>`).join('')}</div></details>`:''}
     </details>`).join('');
 }
 

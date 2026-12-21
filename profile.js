@@ -81,7 +81,7 @@ function serviceBlock(sv={}){
     <div class="row small" style="gap:12px;flex-wrap:wrap">
       <label class="row"><input type="checkbox" data-sv-negotiable ${sv.negotiable?'checked':''}> Negotiable</label>
       <label class="row"><input type="checkbox" data-sv-cash ${sv.cash?'checked':''}> Accept cash</label>
-      <label class="row"><input type="checkbox" data-sv-barter ${sv.barter?'checked':''}> Accept barter</label>
+      <label class="row"><input type="checkbox" data-sv-barter ${sv.barter?'checked':''}> Accept trade</label>
     </div>
   </div>`;
 }

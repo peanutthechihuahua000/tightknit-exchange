@@ -145,9 +145,10 @@ export async function renderMyDeals(root, myId, onChanged){
       const fee = Math.round(d.amount_cents*0.029)+30+Math.round(d.amount_cents*0.02);
       actions += `${actions?' ':''}<button class="btn sm primary" data-deal-act="pay" data-id="${d.id}">💳 Pay $${((d.amount_cents+fee)/100).toFixed(2)} by card</button>`;
     }
+    if(d.trade_offer) actions += `${actions?' ':''}<button class="btn sm" data-deal-act="view-trade" data-id="${d.id}">🤝 View trade</button>`;
     return `<div class="card stack" style="gap:4px">
       <div class="row between"><b>${esc(d.title)}</b><span class="pill">${esc(d.status.replace(/_/g,' '))}</span></div>
-      <div class="small muted">With ${esc(names[otherId]||'a neighbor')} · you are the ${roleName(myRole).toLowerCase()}${d.payment_method?` · pay by ${esc(d.payment_method)}`:''}${d.amount_cents?` · $${(d.amount_cents/100).toFixed(2)}`:''}${d.paid?' · PAID ✓':''}</div>${d.trade_offer?`<div class="small">🤝 Trade offer: ${esc(d.trade_offer)}</div>`:''}
+      <div class="small muted">With ${esc(names[otherId]||'a neighbor')} · you are the ${roleName(myRole).toLowerCase()}${d.payment_method?` · pay by ${esc(d.payment_method==='barter'?'trade':d.payment_method)}`:''}${d.amount_cents?` · $${(d.amount_cents/100).toFixed(2)}`:''}${d.paid?' · PAID ✓':''}</div>
       ${actions?`<div class="row" style="gap:6px;flex-wrap:wrap">${actions}</div>`:''}
     </div>`;
   }).join('');
@@ -156,7 +157,19 @@ export async function renderMyDeals(root, myId, onChanged){
     const act = b.dataset.dealAct;
     b.disabled = true;
     try{
-      if(act==='pay'){ await startCardPayment(deal.id); return; }
+      if(act==='view-trade'){
+        const overlay=document.createElement('div'); overlay.className='ad-gate-overlay';
+        overlay.innerHTML=`<div class="ad-gate-card" style="text-align:left">
+          <h2 style="margin-top:0">🤝 Trade offer</h2>
+          <p class="small muted">${esc(deal.title)} · with ${esc(names[deal.party_a===myId?deal.party_b:deal.party_a]||'a neighbor')}</p>
+          <p>${esc(deal.trade_offer)}</p>
+          <button class="btn primary" data-close>Close</button></div>`;
+        document.body.appendChild(overlay);
+        overlay.querySelector('[data-close]').onclick=()=>overlay.remove();
+        overlay.addEventListener('click',e=>{ if(e.target===overlay) overlay.remove(); });
+        b.disabled=false; return;
+      }
+      else if(act==='pay'){ await startCardPayment(deal.id); return; }
       else if(act==='accept') await supabase.from('deals').update({status:'active'}).eq('id', deal.id);
       else if(act==='decline' || act==='cancel') await supabase.from('deals').update({status:'cancelled'}).eq('id', deal.id);
       else if(act==='finish') await supabase.from('deals').update({status:'awaiting_confirmation', finished_by:myId}).eq('id', deal.id);
@@ -188,7 +201,7 @@ export function choosePayment(title){
       <div class="stack" style="gap:6px;margin:10px 0">
         <label class="row"><input type="radio" name="paymethod" value="card" checked> 💳 Card <span class="small muted">(default — buyer/client covers the card fee, seller gets the full amount)</span></label>
         <label class="row"><input type="radio" name="paymethod" value="cash"> 💵 Cash</label>
-        <label class="row"><input type="radio" name="paymethod" value="barter"> 🤝 Barter</label>
+        <label class="row"><input type="radio" name="paymethod" value="barter"> 🤝 Trade</label>
       </div>
       <label class="f" data-trade-wrap hidden>What are you offering in trade?<textarea data-trade maxlength="400" placeholder="Describe the item(s) you want to trade"></textarea></label>
       <div class="small muted" data-fee></div>
