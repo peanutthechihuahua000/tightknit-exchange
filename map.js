@@ -264,7 +264,7 @@ export async function initMap(root, me, onProfileUpdated){
       my_lat: reqCenter[0], my_lng: reqCenter[1], radius_miles: reqRadius
     });
     if(seq !== loadSeq) return; // a newer load (e.g. current location) superseded this one
-    if(rpc.error) console.warn('neighbor_pins failed', rpc.error.message);
+    if(rpc.error){ console.warn('neighbor_pins failed', rpc.error.message); mapHint.textContent = 'Neighbor lookup error: ' + rpc.error.message; }
     if(!rpc.error && Array.isArray(rpc.data)){
       allNeighbors = rpc.data
         .map(n=>({ ...n, distance: Number(n.distance_miles) }))
