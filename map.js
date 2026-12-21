@@ -458,13 +458,14 @@ export async function initMap(root, me, onProfileUpdated){
       const a=find(btn.dataset.jobHire) || allApps[0];
       const iv=a.interview||{};
       const info=await detailsForm('Hire',[
-        {name:'same_location',label:'Same location as interview',type:'checkbox',checked:true,sameAs:iv.location||'',target:'location'},
         {name:'location',label:'Work location',value:iv.location||''},
-        {name:'same_number',label:'Same number as interview',type:'checkbox',checked:true,sameAs:iv.phone||'',target:'phone'},
+        {name:'same_location',label:'Same location as interview',type:'checkbox',checked:true,sameAs:iv.location||'',target:'location'},
         {name:'phone',label:'Employer contact number',type:'tel',value:iv.phone||''},
+        {name:'same_number',label:'Same number as interview',type:'checkbox',checked:true,sameAs:iv.phone||'',target:'phone'},
         {name:'when',label:'First day start date and time',type:'datetime-local'},
         {name:'bring',label:'What to bring'},
-        {name:'wear',label:'Dress code / what to wear'}
+        {name:'wear',label:'Dress code / what to wear'},
+        {name:'details',label:'Extra details'}
       ],'Send hire details');
       if(!info) return;
       await supabase.from('job_applications').update({stage:'hire_sent',hire_info:info,status:'accepted'}).eq('id',a.id); rerender();
