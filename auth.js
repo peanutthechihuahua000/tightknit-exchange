@@ -46,7 +46,7 @@ export function authGateHtml(mode, errorMsg){
     ${isForgot?`<label class="f">Email<input name="email" type="email" required autocomplete="email"></label>`:''}
     ${(isSignin||isSignup||isReset)?`<label class="f">${isReset?'New password':'Password'}<input name="password" type="password" required minlength="8" autocomplete="${isSignin?'current-password':'new-password'}"></label>`:''}
     ${(isSignup||isReset)?`<label class="f">Confirm password<input name="password2" type="password" required minlength="8" autocomplete="new-password"></label>`:''}
-    ${isSignup?`<label class="row small"><input type="checkbox" name="tos" required> <span>I agree to the <a href="/terms.html" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a></span></label>`:''}
+    ${isSignup?`<label class="row small"><input type="checkbox" name="tos" required> <span>I am at least 18 years old and I agree to the <a href="/terms.html" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a></span></label>`:''}
     ${(isSignin||isSignup||isReset)?`<label class="row small"><input type="checkbox" id="showPw"> Show password</label>`:''}
     <div class="err">${errorMsg?esc(errorMsg):''}</div>
     <button class="btn primary" type="submit">${title}</button>
@@ -81,7 +81,7 @@ export function wireAuthForm(root, onDone){
         if(error) throw error;
         onDone({refresh:true});
       }else if(kind==='signup'){
-        if(!d.tos) throw new Error('You must agree to the Terms of Service.');
+        if(!d.tos) throw new Error('You must confirm you are at least 18 and agree to the Terms of Service.');
         if(d.password !== d.password2) throw new Error('Passwords do not match.');
         const {error} = await supabase.auth.signUp({email:(d.email||'').trim(), password:d.password});
         if(error) throw error;

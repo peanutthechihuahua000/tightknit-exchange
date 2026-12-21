@@ -1,0 +1,32 @@
+// admin-email-sender: sends queued owner emails via Resend.
+// Secrets: RESEND_API_KEY. Verify JWT: OFF (called by pg_cron).
+import { createClient } from "npm:@supabase/supabase-js@2";
+const secret = (JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}")["default"] ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"))!;
+const admin = createClient(Deno.env.get("SUPABASE_URL")!, secret);
+Deno.serve(async () => {
+  try {
+    const key = Deno.env.get("RESEND_API_KEY");
+    if (!key) throw new Error("RESEND_API_KEY secret is not set");
+    const { data: rows, error } = await admin.from("admin_email_queue")
+      .select("*").eq("sent", false).order("created_at").limit(20);
+    if (error) throw new Error(error.message);
+    let sent = 0;
+    for (const row of rows ?? []) {
+      const res = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from: "Tightknit Exchange <noreply@send.lotwi.org>",
+          to: [row.to_email], subject: row.subject, text: row.body,
+        }),
+      });
+      if (!res.ok) throw new Error("Resend: " + (await res.text()));
+      await admin.from("admin_email_queue").update({ sent: true }).eq("id", row.id);
+      sent++;
+    }
+    return new Response(JSON.stringify({ sent }), { headers: { "Content-Type": "application/json" } });
+  } catch (e) {
+    console.error("admin-email-sender error:", e);
+    return new Response(JSON.stringify({ error: String(e) }), { status: 500, headers: { "Content-Type": "application/json" } });
+  }
+});
