@@ -29,7 +29,7 @@ export function wireDealButtons(root, myId, onDone){
   root.querySelectorAll('[data-deal]').forEach(b=>b.addEventListener('click', async ()=>{
     b.disabled = true;
     try{
-      const choice = await choosePayment(b.dataset.title);
+      const choice = await choosePayment(b.dataset.title, b.dataset.kind);
       if(!choice){ b.disabled = false; return; }
       await createDeal({
         myId, otherId: b.dataset.other, myRole: b.dataset.myrole,
@@ -41,6 +41,18 @@ export function wireDealButtons(root, myId, onDone){
     }catch(err){ b.disabled = false; alert(err.message); }
   }));
 }
+
+
+const DELIVERY_STEPS = {
+  card:   ['depart_pickup','arrive_pickup','picked_up','depart_dropoff','arrive_dropoff','complete'],
+  cash:   ['depart_buyer','arrive_buyer','got_payment','depart_pickup','arrive_pickup','picked_up','depart_dropoff','arrive_dropoff','complete'],
+  barter: ['depart_buyer','arrive_buyer','got_payment','depart_pickup','arrive_pickup','picked_up','depart_dropoff','arrive_dropoff','complete']
+};
+const STEP_LABEL = {
+  depart_pickup:'Depart', arrive_pickup:'Arrive', picked_up:'Picked up',
+  depart_dropoff:'Depart', arrive_dropoff:'Arrive', complete:'Complete',
+  depart_buyer:'Depart', arrive_buyer:'Arrive', got_payment:'Got payment/trade'
+};
 
 const roleName = r => ({provider:'Provider',client:'Client',buyer:'Buyer',seller:'Seller',driver:'Driver',employer:'Employer',employee:'Employee'}[r]||r);
 
@@ -140,6 +152,11 @@ export async function renderMyDeals(root, myId, onChanged){
       actions = `<span class="pill">Waiting for ${esc(names[otherId]||'them')} to confirm it's finished</span>`;
     else if(d.status==='completed' && !rated.has(d.id))
       actions = `<button class="btn sm primary" data-deal-act="rate" data-id="${d.id}">Rate ${esc(names[otherId]||'them')}</button> <button class="btn sm" data-deal-act="skip-rate" data-id="${d.id}">Skip</button>`;
+    if(d.kind==='delivery' && myRole==='driver' && d.status==='active'){
+      const seq = DELIVERY_STEPS[d.payment_method] || DELIVERY_STEPS.card;
+      const step = d.delivery_step || seq[0];
+      actions = `<button class="btn sm" data-delivery-map="${d.id}">🗺 Map</button> <button class="btn sm primary" data-delivery-step="${d.id}">${STEP_LABEL[step]||'Next'}</button>`;
+    }
     const payerRoles = ['buyer','client','employer'];
     if(d.payment_method==='card' && d.amount_cents && !d.paid && payerRoles.includes(myRole) && ['active','awaiting_confirmation','completed'].includes(d.status)){
       const fee = Math.round(d.amount_cents*0.029)+30+Math.round(d.amount_cents*0.02);
@@ -157,7 +174,8 @@ export async function renderMyDeals(root, myId, onChanged){
     const act = b.dataset.dealAct;
     b.disabled = true;
     try{
-      if(act==='view-trade'){
+      if(act==='delivery-step' || act==='delivery-map'){ return; }
+      else if(act==='view-trade'){
         const overlay=document.createElement('div'); overlay.className='ad-gate-overlay';
         overlay.innerHTML=`<div class="ad-gate-card" style="text-align:left">
           <h2 style="margin-top:0">🤝 Trade offer</h2>
@@ -187,17 +205,41 @@ export async function renderMyDeals(root, myId, onChanged){
       if(onChanged) onChanged();
     }catch(err){ alert(err.message); b.disabled = false; }
   }));
+  wireDeliveryButtons(box, deals, root, myId, onChanged);
 }
 
 // Payment choice: card is the default. Buyer/client covers the card fee
 // (2.9% + 30c) so the seller/provider receives the full agreed amount.
-export function choosePayment(title){
+function wireDeliveryButtons(box, deals, root, myId, onChanged){
+  box.querySelectorAll('[data-delivery-step]').forEach(btn=>btn.onclick=async e=>{
+    e.stopPropagation();
+    const deal=deals.find(d=>d.id===btn.dataset.deliveryStep);
+    const seq=DELIVERY_STEPS[deal.payment_method]||DELIVERY_STEPS.card;
+    const idx=seq.indexOf(deal.delivery_step||seq[0]);
+    btn.disabled=true;
+    if(idx>=seq.length-1){
+      await supabase.from('deals').update({status:'awaiting_confirmation',finished_by:myId,delivery_step:'done'}).eq('id',deal.id);
+    } else {
+      await supabase.from('deals').update({delivery_step:seq[idx+1]}).eq('id',deal.id);
+    }
+    await renderMyDeals(root,myId,onChanged);
+  });
+  box.querySelectorAll('[data-delivery-map]').forEach(btn=>btn.onclick=async e=>{
+    e.stopPropagation();
+    const {data} = await supabase.rpc('get_delivery_address',{p_deal:btn.dataset.deliveryMap});
+    if(data) window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(data),'_blank');
+    else alert('No precise address on file for this delivery.');
+  });
+}
+export function choosePayment(title, kind){
   return new Promise(resolve=>{
     const overlay = document.createElement('div');
     overlay.className = 'ad-gate-overlay';
     overlay.innerHTML = `<div class="ad-gate-card" style="text-align:left">
       <h2 style="margin-top:0">${esc(title)}</h2>
-      <label class="f">Agreed amount ($)<input data-amount type="number" min="0" step="0.01" placeholder="e.g. 50"></label>
+      ${kind==='delivery'
+        ? '<label class="f">Delivery miles<input data-miles type="number" min="0" step="0.1" placeholder="e.g. 6"></label><label class="f">Add a tip ($, optional)<input data-tip type="number" min="0" step="0.01" placeholder="0"></label><div class="small muted" data-delivery-fee>Delivery is $1.00 per mile, paid by the buyer.</div><input data-amount type="hidden">'
+        : '<label class="f">Agreed amount ($)<input data-amount type="number" min="0" step="0.01" placeholder="e.g. 50"></label>'}
       <div class="stack" style="gap:6px;margin:10px 0">
         <label class="row"><input type="radio" name="paymethod" value="card" checked> 💳 Card <span class="small muted">(default — buyer/client covers the card fee, seller gets the full amount)</span></label>
         <label class="row"><input type="radio" name="paymethod" value="cash"> 💵 Cash</label>
@@ -221,6 +263,17 @@ export function choosePayment(title){
       overlay.querySelector('[data-trade-wrap]').hidden = method!=='barter';
     };
     amountEl.addEventListener('input', updateFee);
+    const milesEl=overlay.querySelector('[data-miles]'), tipEl=overlay.querySelector('[data-tip]');
+    const updateDelivery=()=>{
+      if(!milesEl) return;
+      const miles=parseFloat(milesEl.value)||0, tip=parseFloat(tipEl.value)||0;
+      const total=miles*1.00+tip;
+      amountEl.value=total>0?total.toFixed(2):'';
+      overlay.querySelector('[data-delivery-fee]').textContent=
+        `Delivery: ${miles} mi × $1.00 = $${miles.toFixed(2)}${tip?` + $${tip.toFixed(2)} tip`:''} · Total $${total.toFixed(2)}`;
+      updateFee();
+    };
+    if(milesEl){ milesEl.addEventListener('input',updateDelivery); tipEl.addEventListener('input',updateDelivery); }
     overlay.querySelectorAll('input[name=paymethod]').forEach(r=>r.addEventListener('change', updateFee));
     overlay.querySelector('[data-cancel]').addEventListener('click', ()=>{ overlay.remove(); resolve(null); });
     overlay.querySelector('[data-go]').addEventListener('click', ()=>{

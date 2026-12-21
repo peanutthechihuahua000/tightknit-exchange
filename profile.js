@@ -31,13 +31,14 @@ export function profileEditHtml(p){
     <label class="f">Phone<input name="phone" value="${esc(p.phone||'')}"></label>
     <label class="f">Contact email<input name="contact_email" type="email" value="${esc(p.contact_email||'')}"></label>
     <label class="f">Street address <span class="small muted">(private — shared only if you choose)</span><input name="address" maxlength="160" value="${esc(p.address||'')}"></label>
+    <label class="row small"><input type="checkbox" name="hide_contact" ${p.hide_contact===false?'':'checked'}> Hide contact info</label>
+    <label class="row small"><input type="checkbox" id="hidePin" ${p.show_pin?'':'checked'}> Hide pin</label>
+    <label class="row small"><input type="checkbox" name="delivery_driver" ${p.delivery_driver?'checked':''}> Deliver</label>
     <div class="stack" style="gap:8px">
       <b>Professions</b>
       <div id="professionsEditor" class="stack" style="gap:10px" data-initial="${esc(JSON.stringify(p.professions||[]))}"></div>
       <button class="btn sm" type="button" id="addProfessionBtn">+ Add profession</button>
     </div>
-    <label class="row small"><input type="checkbox" name="delivery_driver" ${p.delivery_driver?'checked':''}> I want to deliver for neighbors</label>
-    <label class="row small"><input type="checkbox" id="showPin" ${p.show_pin?'checked':''}> Show my pin on the map <span class="muted">(your exact address is never shown — only an approximate pin)</span></label>
     <div class="err"></div>
     <button class="btn primary" type="submit">Save profile</button>
   </form>
@@ -222,8 +223,8 @@ export function wireProfileEdit(root, userId, onSaved, onSignOut){
         about:(d.about||'').trim(), phone:(d.phone||'').trim(), contact_email:(d.contact_email||'').trim(),
         address:(d.address||'').trim(),
         professions, price_from: null,
-        delivery_driver: !!d.delivery_driver,
-        show_pin: !!root.querySelector('#showPin').checked
+        delivery_driver: !!d.delivery_driver, hide_contact: !!d.hide_contact,
+        show_pin: !root.querySelector('#hidePin').checked
       };
       const fileInput = root.querySelector('#avatarFile');
       if(croppedAvatar){

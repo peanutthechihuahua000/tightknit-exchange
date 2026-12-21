@@ -289,13 +289,28 @@ export async function initMap(root, me, onProfileUpdated){
 
 
   let pendingRequests = {}; // requester_id -> request id
+  let pendingDeliveries = {}; // client_id -> deal
   async function loadContactRequests(){
     const {data: reqs} = await supabase.from('contact_requests')
       .select('id,requester_id').eq('target_id', me.id).eq('status','pending');
     pendingRequests = {};
     (reqs||[]).forEach(r=>pendingRequests[r.requester_id]=r.id);
+    const {data: dels} = await supabase.from('deals')
+      .select('id,party_a,title,payment_method,amount_cents')
+      .eq('party_b', me.id).eq('role_b','driver').eq('kind','delivery').eq('status','requested');
+    pendingDeliveries = {};
+    (dels||[]).forEach(d=>pendingDeliveries[d.party_a]=d);
   }
   function wireContactRequestCards(){
+    root.querySelectorAll('[data-del-accept],[data-del-decline]').forEach(btn=>{
+      btn.addEventListener('click', async e=>{
+        e.stopPropagation();
+        const id = btn.dataset.delAccept || btn.dataset.delDecline;
+        btn.disabled = true;
+        await supabase.from('deals').update({status: btn.dataset.delAccept?'active':'cancelled', delivery_step: btn.dataset.delAccept?'depart_pickup':null}).eq('id', id);
+        await loadContactRequests(); renderList();
+      });
+    });
     root.querySelectorAll('[data-contact-req]').forEach(card=>{
       const id=card.dataset.contactReq;
       const stop=e=>e.stopPropagation();
@@ -343,7 +358,7 @@ export async function initMap(root, me, onProfileUpdated){
       );
     }
 
-    list = [...list].sort((a,b)=>(pendingRequests[b.id]?1:0)-(pendingRequests[a.id]?1:0));
+    list = [...list].sort((a,b)=>((pendingDeliveries[b.id]?2:pendingRequests[b.id]?1:0)-(pendingDeliveries[a.id]?2:pendingRequests[a.id]?1:0)));
     list.forEach(n=>{
       if(!n.show_pin || n.lat==null || n.lng==null) return; // in list, no pin
       const [jl, jg] = [n.lat, n.lng]; // already approximate from the server
@@ -372,11 +387,19 @@ export async function initMap(root, me, onProfileUpdated){
       const profLine = (n.professions||[]).map(p=>esc(p.profession)).join(', ');
       const _prices=(n.professions||[]).flatMap(p=>(p.services||[]).map(sv=>sv.price).filter(v=>v!=null)); const priceLine=_prices.length?`From $${Math.min(..._prices)}`:'';
       const reqId = pendingRequests[n.id];
-      return `<div class="card ${reqId?'contact-pending':''}" data-neighbor-id="${n.id}" ${reqId?`data-contact-req="${reqId}"`:''} style="cursor:pointer" title="View profile">
+      const del = pendingDeliveries[n.id];
+      return `<div class="card ${del?'delivery-pending':reqId?'contact-pending':''}" data-neighbor-id="${n.id}" ${reqId?`data-contact-req="${reqId}"`:''} style="cursor:pointer" title="View profile">
         <div class="row between">
           <div><b>${esc(n.display_name)}</b>${(n.delivery_driver||profLine||priceLine)?`<div class="small muted">${[profLine, n.delivery_driver?'Delivers':'', priceLine].filter(Boolean).join(' · ')}</div>`:'<div class="small muted">Neighbor</div>'}</div>
           ${n.show_pin?`<span class="small muted">${n.distance.toFixed(1)} mi</span>`:'<span class="small muted">pin hidden</span>'}
         </div>
+        ${del?`<div style="margin-top:8px">
+          <div class="small" style="text-align:center;margin-bottom:6px">🚗 New delivery${[n.neighborhood,n.city].filter(Boolean).length?' · '+esc([n.neighborhood,n.city].filter(Boolean).join(', ')):''}${del.amount_cents?' · $'+(del.amount_cents/100).toFixed(2):''} · pay by ${esc(del.payment_method==='barter'?'trade':del.payment_method)}</div>
+          <div class="row" style="gap:8px">
+            <button class="btn sm" data-del-decline="${del.id}" style="flex:1">Decline</button>
+            <button class="btn sm primary" data-del-accept="${del.id}" style="flex:1">Accept</button>
+          </div>
+        </div>`:''}
         ${reqId?`<div style="margin-top:8px">
           <div class="small" style="text-align:center;margin-bottom:6px">Share contact?</div>
           <div class="row" style="gap:8px">

@@ -131,3 +131,11 @@ input,select,textarea{font-size:16px}
   animation:req-spin 2.5s linear infinite;
 }
 @keyframes req-spin{ to{ --req-angle:360deg; } }
+
+.delivery-pending{
+  border:2px solid transparent;
+  background:
+    linear-gradient(var(--surface),var(--surface)) padding-box,
+    conic-gradient(from var(--req-angle), transparent 0 70%, #22c55e 85%, transparent 100%) border-box;
+  animation:req-spin 2.5s linear infinite;
+}
