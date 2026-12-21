@@ -130,7 +130,7 @@ export function myDealsHtml(){
         <button class="btn auto" id="payoutRemoveBtn">Remove</button>
       </div>
     </details>
-    <details open><summary style="font-size:1.25em;font-weight:700;cursor:pointer">Activity</summary><div id="activityInbox" class="stack" style="margin-top:10px"><p class="small muted">${dotsHtml}</p></div></details>
+    <details><summary style="font-size:1.25em;font-weight:700;cursor:pointer">Activity</summary><div id="activityInbox" class="stack" style="margin-top:10px"><p class="small muted">${dotsHtml}</p></div></details>
     <details><summary style="font-size:1.25em;font-weight:700;cursor:pointer">My deals</summary><div id="myDeals" class="stack" style="margin-top:10px"><p class="small muted">${dotsHtml}</p></div></details>
   </div></div>`;
 }
