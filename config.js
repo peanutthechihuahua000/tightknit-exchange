@@ -41,4 +41,4 @@ export const STRIPE_PUBLISHABLE_KEY = "pk_live_51Uos9J03qMWAtooCJ8KXADWjLxbmUxnn
 // Web push VAPID public key (safe to be public). Generate a key pair once
 // (see PUSH-SETUP.txt), paste the PUBLIC key here, private key goes ONLY
 // in Supabase Edge Function secrets as VAPID_PRIVATE_KEY. Blank = off.
-export const VAPID_PUBLIC_KEY = "";
+export const VAPID_PUBLIC_KEY = "BOWgQSyM4Or1NuVkBo-rOLy3jN2P9LPdQSKxkVH7ikVCBgIPGCXIZp4xb6b_z_RJxJCqXc9hqzVeTRXOai4bjF0";
