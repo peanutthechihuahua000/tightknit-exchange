@@ -10,6 +10,7 @@ export const JOB_CATEGORIES = ['General labor','Delivery & driving','Childcare',
 export function jobsViewHtml(){
   return `<div class="wrap">
     <div class="row between"><h1>Job board</h1><button class="btn primary" data-act="new-job">+ Post a job</button></div>
+    <div class="row" style="gap:6px;margin:8px 0"><input id="jobSearch" placeholder="Search" style="flex:1"><select id="jobCategory"><option value="">All</option>${JOB_CATEGORIES.map(c=>`<option>${c}</option>`).join('')}</select></div>
     <div id="jobResults" class="stack"></div>
   </div>`;
 }
@@ -59,7 +60,7 @@ export async function renderJobs(root, myId, canModerate=false){
     } else if(!j.filled){
       applySection = `<button class="btn sm primary" data-act="job-apply" data-id="${j.id}">Apply</button>`;
     }
-    return `<div class="card stack">
+    return `<div data-filter-card data-category="${esc(j.category)}" data-search="${esc((j.title+' '+j.category+' '+j.description+' '+(j.pay||'')+' '+(owner.display_name||'')).toLowerCase())}" class="card stack">
       <div class="row between">
         <span class="pill">${esc(j.category)}</span>
         <span class="pill ${j.filled?'':'green'}">${j.filled?'Filled':'Hiring'}</span>
@@ -73,6 +74,15 @@ export async function renderJobs(root, myId, canModerate=false){
     </div>`;
   }).join('');
 
+  const applyFilter=()=>{
+    const q=(root.querySelector('#jobSearch')?.value||'').toLowerCase().trim();
+    const cat=root.querySelector('#jobCategory')?.value||'';
+    el.querySelectorAll('[data-filter-card]').forEach(c=>{
+      c.style.display=(!q||c.dataset.search.includes(q))&&(!cat||c.dataset.category===cat)?'':'none';
+    });
+  };
+  root.querySelector('#jobSearch')?.addEventListener('input',applyFilter);
+  root.querySelector('#jobCategory')?.addEventListener('change',applyFilter);
   wireReportButtons(root);
   wireDealButtons(root, myId);
   root.querySelectorAll('[data-act=job-toggle-applicants]').forEach(b=>b.addEventListener('click', async ()=>{

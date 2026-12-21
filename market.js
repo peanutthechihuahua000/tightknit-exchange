@@ -14,6 +14,7 @@ export const CATEGORIES = ['Furniture','Clothing','Tools','Produce','Baked goods
 export function marketViewHtml(){
   return `<div class="wrap">
     <div class="row between"><h1>Marketplace</h1><button class="btn primary" data-act="new-listing">+ New listing</button></div>
+    <div class="row" style="gap:6px;margin:8px 0"><input id="marketSearch" placeholder="Search" style="flex:1"><select id="marketCategory"><option value="">All</option>${CATEGORIES.map(c=>`<option>${c}</option>`).join('')}</select></div>
     <div id="listingResults" class="stack"></div>
   </div>`;
 }
@@ -42,7 +43,7 @@ export async function renderListings(root, myId, canModerate=false){
     const seller = { ...(l.profiles || {}), ...(contacts[l.owner_id] || {}) };
     const photos = (l.photos||[]);
     const daysLeft = Math.max(0, Math.ceil((l._expires - now) / 86400000));
-    return `<div class="card stack ${l._highlighted && !l._expired ? 'listing-highlighted' : ''}">
+    return `<div data-filter-card data-category="${esc(l.category)}" data-search="${esc((l.title+' '+l.category+' '+(l.description||'')+' '+(seller.display_name||'')).toLowerCase())}" class="card stack ${l._highlighted && !l._expired ? 'listing-highlighted' : ''}">
       <div class="row between"><b>${l._highlighted && !l._expired ? '⭐ ' : ''}${esc(l.title)}</b>${l._expired?'<span class="pill alert">Expired</span>':l.sold?'<span class="pill">Sold</span>':'<span class="pill green">Available</span>'}</div>
       <div class="small muted">${esc(l.category)} · ${esc(l.price)} · listed by ${esc(seller.display_name||'a neighbor')}</div>
       ${photos.length?`<div class="photo-grid">${photos.map(p=>`<img src="${esc(p)}">`).join('')}</div>`:''}
@@ -60,6 +61,15 @@ export async function renderListings(root, myId, canModerate=false){
           <div class="row">${!l.sold?`<button class="btn sm primary" data-deal data-other="${l.owner_id}" data-myrole="buyer" data-otherrole="seller" data-kind="sale" data-title="Buy: ${esc(l.title)}">Request to buy</button>`:''}${reportButtonHtml('listing', l.id)}${canModerate?`<button class="btn sm danger" data-act="delete-listing" data-id="${l.id}">Remove (admin)</button>`:''}</div>`}
     </div>`;
   }).join('');
+  const applyFilter=()=>{
+    const q=(root.querySelector('#marketSearch')?.value||'').toLowerCase().trim();
+    const cat=root.querySelector('#marketCategory')?.value||'';
+    el.querySelectorAll('[data-filter-card]').forEach(c=>{
+      c.style.display=(!q||c.dataset.search.includes(q))&&(!cat||c.dataset.category===cat)?'':'none';
+    });
+  };
+  root.querySelector('#marketSearch')?.addEventListener('input',applyFilter);
+  root.querySelector('#marketCategory')?.addEventListener('change',applyFilter);
 }
 
 export function newListingFormHtml(){

@@ -11,13 +11,17 @@ import { esc } from './auth.js';
 // employer/employee, driver/client). Nobody has to use this — people can
 // always just contact each other off Tightknit Exchange and skip it.
 
-export async function createDeal({myId, otherId, myRole, otherRole, kind, title, paymentMethod='card', amountCents=null, tradeOffer=null}){
+export async function createDeal({myId, otherId, myRole, otherRole, kind, title, paymentMethod='card', amountCents=null, tradeOffer=null, pickupAddress=null}){
   const {data, error} = await supabase.from('deals').insert({
     party_a: myId, party_b: otherId, role_a: myRole, role_b: otherRole,
     kind, title, status: 'requested',
     payment_method: paymentMethod, amount_cents: amountCents, trade_offer: tradeOffer
   }).select().single();
   if(error) throw error;
+  if(kind==='delivery' && pickupAddress){
+    const {error:pickErr} = await supabase.rpc('set_delivery_pickup',{p_deal:data.id,p_address:pickupAddress});
+    if(pickErr) console.warn('Pickup address not saved (run v101 SQL):', pickErr.message);
+  }
   return data;
 }
 
@@ -34,7 +38,7 @@ export function wireDealButtons(root, myId, onDone){
       await createDeal({
         myId, otherId: b.dataset.other, myRole: b.dataset.myrole,
         otherRole: b.dataset.otherrole, kind: b.dataset.kind, title: b.dataset.title,
-        paymentMethod: choice.method, amountCents: choice.amountCents, tradeOffer: choice.tradeOffer
+        paymentMethod: choice.method, amountCents: choice.amountCents, tradeOffer: choice.tradeOffer, pickupAddress: choice.pickupAddress
       });
       b.textContent = 'Requested ✓ — see Me tab';
       if(onDone) onDone();
@@ -97,6 +101,7 @@ export function myDealsHtml(){
         <button class="btn" id="payoutRemoveBtn">Remove payout info</button>
       </div>
     </details>
+    <details open><summary style="font-size:1.25em;font-weight:700;cursor:pointer">Activity</summary><div id="activityInbox" class="stack" style="margin-top:10px"><p class="small muted">Loading…</p></div></details>
     <details><summary style="font-size:1.25em;font-weight:700;cursor:pointer">My deals</summary><div id="myDeals" class="stack" style="margin-top:10px"><p class="small muted">Loading…</p></div></details>
   </div></div>`;
 }
@@ -156,6 +161,7 @@ export async function renderMyDeals(root, myId, onChanged){
     if(error){ toast('Could not remove payout info: ' + error.message); removeBtn.disabled = false; }
     else toast('Payout info removed.');
   };
+  renderActivity(root, myId, onChanged);
   const box = root.querySelector('#myDeals');
   if(!box) return;
   const [{data: deals, error}, {data: myRatings}] = await Promise.all([
@@ -228,6 +234,84 @@ export async function renderMyDeals(root, myId, onChanged){
   wireDeliveryButtons(box, deals, root, myId, onChanged);
 }
 
+export async function renderActivity(root, myId, onChanged){
+  const box=root.querySelector('#activityInbox'); if(!box) return;
+  const [{data:deals},{data:reqs},{data:apps},{data:ratings}] = await Promise.all([
+    supabase.from('deals').select('*').or(`party_a.eq.${myId},party_b.eq.${myId}`).in('status',['requested','active','awaiting_confirmation']).order('created_at',{ascending:false}),
+    supabase.from('contact_requests').select('id,requester_id').eq('target_id',myId).eq('status','pending'),
+    supabase.from('job_applications').select('*, jobs!inner(id,title,owner_id)').in('stage',['applied','proceed','interview_sent','interview_accepted','hire_sent']),
+    supabase.from('ratings').select('deal_id').eq('rater_id',myId)
+  ]);
+  const myApps=(apps||[]).filter(a=>a.jobs.owner_id===myId||a.applicant_id===myId);
+  const ids=[...new Set([...(deals||[]).map(d=>d.party_a===myId?d.party_b:d.party_a),
+    ...(reqs||[]).map(r=>r.requester_id),
+    ...myApps.map(a=>a.jobs.owner_id===myId?a.applicant_id:a.jobs.owner_id)])];
+  const {data:profs}=ids.length?await supabase.from('profiles').select('id,display_name').in('id',ids):{data:[]};
+  const names={}; (profs||[]).forEach(p=>names[p.id]=p.display_name);
+  const rated=new Set((ratings||[]).map(r=>r.deal_id));
+  const kindClass={sale:'kind-sale',service:'kind-service',delivery:'kind-delivery',job:'kind-job'};
+  let html='';
+  html+=(reqs||[]).map(r=>`<div class="card stack kind-contact" style="gap:6px" data-inbox-contact="${r.id}">
+    <b>Share contact?</b><div class="small muted">${esc(names[r.requester_id]||'A neighbor')}</div>
+    <div data-inbox-opts hidden>
+      <label class="row small"><input type="checkbox" data-share-phone checked> Phone</label>
+      <label class="row small"><input type="checkbox" data-share-email checked> Email</label>
+      <div class="row small" style="gap:10px">
+        <label class="row"><input type="radio" name="inbox-addr-${r.id}" value="" checked> None</label>
+        <label class="row"><input type="radio" name="inbox-addr-${r.id}" value="approximate"> Approx.</label>
+        <label class="row"><input type="radio" name="inbox-addr-${r.id}" value="precise"> Precise</label>
+      </div>
+      <button class="btn sm primary" data-inbox-share>Share selected</button>
+    </div>
+    <div class="row" style="gap:6px"><button class="btn sm" data-inbox-ignore>Ignore</button><button class="btn sm primary" data-inbox-share-toggle>Share</button></div>
+  </div>`).join('');
+  html+=myApps.map(a=>{
+    const employer=a.jobs.owner_id===myId;
+    const other=employer?a.applicant_id:a.jobs.owner_id;
+    let btns='';
+    if(employer && (!a.stage||a.stage==='applied')) btns=`<button class="btn sm primary" data-inbox-job="proceed" data-id="${a.id}">Proceed</button> <button class="btn sm" data-inbox-job="ignore" data-id="${a.id}">Ignore</button>`;
+    else if(!employer && (a.stage==='interview_sent'||a.stage==='hire_sent')) btns=`<button class="btn sm" data-inbox-job="reject" data-id="${a.id}">Reject</button> <button class="btn sm primary" data-inbox-job="accept" data-id="${a.id}" data-stage="${a.stage}">Accept</button>`;
+    else btns=`<span class="pill">${esc((a.stage||'applied').replace(/_/g,' '))}</span>`;
+    const info=a.stage==='hire_sent'?(a.hire_info||{}):(a.interview||{});
+    const detail=[info.location,info.phone,info.when?new Date(info.when).toLocaleString():'',info.bring?'Bring: '+info.bring:'',info.wear?'Wear: '+info.wear:'',info.details||'',employer?(a.message||''):''].filter(Boolean).join(' · ');
+    return `<div class="card stack kind-jobapp" style="gap:6px"><b>💼 ${esc(a.jobs.title)}</b>
+      <div class="small muted">${esc(names[other]||'A neighbor')} · ${employer?'applied':'application update'}</div>
+      ${detail?`<div class="small">${esc(detail)}</div>`:''}
+      <div class="row" style="gap:6px;flex-wrap:wrap">${btns}</div></div>`;
+  }).join('');
+  html+=(deals||[]).map(d=>{
+    const other=d.party_a===myId?d.party_b:d.party_a;
+    const actions=dealActionsHtml(d,myId,names[other],rated);
+    return `<div class="card stack ${kindClass[d.kind]||''}" style="gap:6px" data-deal-prompt>
+      <b>${esc(d.title)}</b>
+      <div class="small muted">${esc(names[other]||'A neighbor')} · ${esc(d.status.replace(/_/g,' '))}${d.amount_cents?` · $${(d.amount_cents/100).toFixed(2)}`:''} · pay by ${esc(d.payment_method==='barter'?'trade':(d.payment_method||''))}</div>
+      ${actions?`<div class="row" style="gap:6px;flex-wrap:wrap">${actions}</div>`:''}</div>`;
+  }).join('');
+  box.innerHTML=html||'<p class="small muted">Nothing waiting.</p>';
+  const rerender=async()=>{ await renderActivity(root,myId,onChanged); if(onChanged) onChanged(); };
+  wireDealActions(box, deals||[], myId, names, rerender);
+  box.querySelectorAll('[data-inbox-contact]').forEach(card=>{
+    const id=card.dataset.inboxContact;
+    card.querySelector('[data-inbox-ignore]').onclick=async()=>{ await supabase.rpc('respond_contact_request',{p_id:id,p_accept:false}); rerender(); };
+    card.querySelector('[data-inbox-share-toggle]').onclick=()=>{ const o=card.querySelector('[data-inbox-opts]'); o.hidden=!o.hidden; };
+    card.querySelector('[data-inbox-share]').onclick=async e=>{
+      e.target.disabled=true; e.target.textContent='Sharing…';
+      await supabase.rpc('respond_contact_request',{p_id:id,p_accept:true,
+        p_phone:card.querySelector('[data-share-phone]').checked,
+        p_email:card.querySelector('[data-share-email]').checked,
+        p_address:card.querySelector(`input[name="inbox-addr-${id}"]:checked`).value||null});
+      rerender();
+    };
+  });
+  box.querySelectorAll('[data-inbox-job]').forEach(b=>b.onclick=async()=>{
+    const act=b.dataset.inboxJob, id=b.dataset.id;
+    if(act==='proceed') await supabase.from('job_applications').update({stage:'proceed'}).eq('id',id);
+    else if(act==='ignore'||act==='reject') await supabase.from('job_applications').update({stage:'closed',status:'declined'}).eq('id',id);
+    else if(act==='accept') await supabase.from('job_applications').update({stage:b.dataset.stage==='hire_sent'?'hired':'interview_accepted'}).eq('id',id);
+    rerender();
+  });
+}
+
 // Payment choice: card is the default. Buyer/client covers the card fee
 // (2.9% + 30c) so the seller/provider receives the full agreed amount.
 function wireDeliveryButtons(box, deals, root, myId, onChanged){
@@ -247,9 +331,20 @@ function wireDeliveryButtons(box, deals, root, myId, onChanged){
   });
   box.querySelectorAll('[data-delivery-map]').forEach(btn=>btn.onclick=async e=>{
     e.stopPropagation();
-    const {data} = await supabase.rpc('get_delivery_address',{p_deal:btn.dataset.deliveryMap});
-    if(data) window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(data),'_blank');
-    else alert('No precise address on file for this delivery.');
+    const deal=deals.find(d=>d.id===btn.dataset.deliveryMap);
+    const step=deal?.delivery_step||'';
+    const toPickup = step.includes('pickup') || step==='picked_up';
+    let addr=null;
+    if(toPickup){
+      const {data} = await supabase.rpc('get_delivery_pickup',{p_deal:btn.dataset.deliveryMap});
+      addr=data;
+    }
+    if(!addr){
+      const {data} = await supabase.rpc('get_delivery_address',{p_deal:btn.dataset.deliveryMap});
+      addr=data;
+    }
+    if(addr) window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(addr),'_blank');
+    else alert(toPickup?'No seller pickup address on file. Ask the buyer.':'No precise address on file for this delivery.');
   });
 }
 export function wireDealActions(container, deals, myId, names, rerender){
@@ -348,7 +443,7 @@ export function choosePayment(title, kind){
     overlay.innerHTML = `<div class="ad-gate-card" style="text-align:left">
       <h2 style="margin-top:0">${esc(title)}</h2>
       ${kind==='delivery'
-        ? '<label class="f">Delivery miles<input data-miles type="number" min="0" step="0.1" placeholder="e.g. 6"></label><label class="f">Add a tip ($, optional)<input data-tip type="number" min="0" step="0.01" placeholder="0"></label><div class="small muted" data-delivery-fee>Delivery is $1.00 per mile, paid by the buyer.</div><input data-amount type="hidden">'
+        ? '<label class="f">Seller pickup address<input data-pickup maxlength="200" placeholder="Street, city, ZIP"></label><label class="f">Delivery miles<input data-miles type="number" min="0" step="0.1" placeholder="e.g. 6"></label><label class="f">Add a tip ($, optional)<input data-tip type="number" min="0" step="0.01" placeholder="0"></label><div class="small muted" data-delivery-fee>Delivery is $1.00 per mile, paid by the buyer.</div><input data-amount type="hidden">'
         : '<label class="f">Agreed amount ($)<input data-amount type="number" min="0" step="0.01" placeholder="e.g. 50"></label>'}
       <div class="stack" style="gap:6px;margin:10px 0">
         <label class="row"><input type="radio" name="paymethod" value="card" checked> 💳 Card <span class="small muted">(default — buyer/client covers the card fee, seller gets the full amount)</span></label>
@@ -405,7 +500,8 @@ export function choosePayment(title, kind){
       resolve({
         method,
         amountCents: amt>0 ? Math.round(amt*100) : null,
-        tradeOffer: method==='barter' ? JSON.stringify(tradeOfferData) : null
+        tradeOffer: method==='barter' ? JSON.stringify(tradeOfferData) : null,
+        pickupAddress: overlay.querySelector('[data-pickup]')?.value.trim() || null
       });
     });
   });

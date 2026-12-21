@@ -9,6 +9,8 @@ export function setupFormHtml(){
   <form class="card stack" data-form="setup" novalidate>
     <label class="f">Username <span class="muted small">(letters, numbers, underscores)</span><input name="username" maxlength="20" required pattern="[A-Za-z0-9_]{3,20}"></label>
     <label class="f">Display name<input name="display_name" maxlength="40" required></label>
+    <label class="f">City<input name="city" maxlength="60" placeholder="City, ST"></label>
+    <label class="f">ZIP<input name="zip" maxlength="10" inputmode="numeric" placeholder="ZIP"></label>
     <div class="err"></div>
     <button class="btn primary" type="submit">Continue</button>
   </form></div>`;
@@ -31,6 +33,7 @@ export function profileEditHtml(p){
     <label class="f">Phone<input name="phone" value="${esc(p.phone||'')}"></label>
     <label class="f">Contact email<input name="contact_email" type="email" value="${esc(p.contact_email||'')}"></label>
     <label class="f">Street address <span class="small muted">(private — shared only if you choose)</span><input name="address" maxlength="160" value="${esc(p.address||'')}"></label>
+    <div class="row" style="gap:6px"><label class="f" style="flex:1">City<input name="city" maxlength="60" value="${esc(p.city||'')}"></label><label class="f" style="width:90px">State<input name="state" maxlength="20" value="${esc(p.state||'')}"></label><label class="f" style="width:110px">ZIP<input name="zip" maxlength="10" inputmode="numeric"></label></div>
     <label class="row small"><input type="checkbox" name="hide_contact" ${p.hide_contact===false?'':'checked'}> Hide contact info</label>
     <label class="row small"><input type="checkbox" id="hidePin" ${p.show_pin?'':'checked'}> Hide pin</label>
     <label class="row small"><input type="checkbox" name="delivery_driver" ${p.delivery_driver?'checked':''}> Deliver</label>
@@ -129,6 +132,16 @@ function collectProfessions(root){
   })).filter(p=>p.profession);
 }
 
+
+async function geocodePlace(q){
+  if(!q) return null;
+  try{
+    const res=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(q));
+    const hits=await res.json();
+    if(hits.length) return {lat:parseFloat(hits[0].lat), lng:parseFloat(hits[0].lon)};
+  }catch(e){}
+  return null;
+}
 export function wireSetupForm(root, userId, onSaved){
   const form = root.querySelector('form[data-form=setup]');
   form.addEventListener('submit', async e=>{
@@ -140,8 +153,11 @@ export function wireSetupForm(root, userId, onSaved){
       if(!/^[A-Za-z0-9_]{3,20}$/.test(d.username)) throw new Error('Usernames use 3-20 letters, numbers or underscores.');
       const blockedSetup = checkFields([d.username, d.display_name]);
       if(blockedSetup) throw new Error(blockedSetup);
+      const place=[d.city,d.zip].filter(Boolean).join(' ').trim();
+      const geo=place?await geocodePlace(place):null;
       const {error} = await supabase.from('profiles').insert({
-        id:userId, username:d.username, display_name:d.display_name
+        id:userId, username:d.username, display_name:d.display_name,
+        city:(d.city||'').trim()||null, ...(geo?{lat:geo.lat,lng:geo.lng}:{})
       });
       if(error) throw error;
       onSaved();
@@ -221,11 +237,13 @@ export function wireProfileEdit(root, userId, onSaved, onSignOut){
       const patch = {
         display_name:(d.display_name||'').trim(), username:(d.username||'').trim(),
         about:(d.about||'').trim(), phone:(d.phone||'').trim(), contact_email:(d.contact_email||'').trim(),
-        address:(d.address||'').trim(),
+        address:(d.address||'').trim(), city:(d.city||'').trim()||null, state:(d.state||'').trim()||null,
         professions, price_from: null,
         delivery_driver: !!d.delivery_driver, hide_contact: !!d.hide_contact,
         show_pin: !root.querySelector('#hidePin').checked
       };
+      const place=[d.zip,d.city,d.state].filter(Boolean).join(' ').trim();
+      if(place){ const geo=await geocodePlace(place); if(geo){ patch.lat=geo.lat; patch.lng=geo.lng; } }
       const fileInput = root.querySelector('#avatarFile');
       if(croppedAvatar){
         patch.avatar_url = await uploadAvatar(userId, croppedAvatar) + '?v=' + Date.now();
