@@ -357,10 +357,10 @@ export async function initMap(root, me, onProfileUpdated){
     const employer = a.jobs.owner_id===me.id;
     const viewed = viewedApps.has(a.id);
     let btns='';
-    if(employer && a.stage==='applied'){
+    if(employer && (!a.stage || a.stage==='applied')){
       btns = `<button class="btn sm" data-job-info="${a.id}">Info</button>` +
         (viewed?` <button class="btn sm primary" data-job-proceed="${a.id}">Proceed</button> <button class="btn sm" data-job-ignore="${a.id}">Ignore</button>`:'');
-    } else if(employer && (a.stage==='proceed' || a.stage==='interview_sent' || a.stage==='interview_accepted')){
+    } else if(employer && a.stage!=='hired' && a.stage!=='closed' && a.stage!=='hire_sent'){
       btns = `<button class="btn sm" data-job-contact="${a.id}">Contact</button> <button class="btn sm primary" data-job-interview="${a.id}">Interview</button> <button class="btn sm" data-job-reject="${a.id}">Reject</button> <button class="btn sm" data-job-hire="${a.id}" style="background:#22c55e;color:#fff">Hire</button>`;
     } else if(!employer && (a.stage==='interview_sent' || a.stage==='hire_sent')){
       btns = `<button class="btn sm" data-job-view="${a.id}">View</button>` +
