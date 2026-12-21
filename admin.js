@@ -15,16 +15,15 @@ import { esc } from './auth.js';
 const KIND_TABLE = { listing: 'listings', post: 'posts', alert: 'alerts', job: 'jobs' };
 
 export function adminPanelHtml(profile) {
-  const role = profile.is_admin ? 'Admin (owner)' : 'Moderator';
+  const role = profile.is_admin ? 'Admin' : 'Moderator';
   return `<div class="wrap" style="margin-top:22px">
     <h1>🛡️ ${role} panel</h1>
-    <p class="small muted">Reports, members, suspensions${profile.is_admin ? ', bans, and moderator promotion' : ''}. Every action is logged and emailed to the owner.</p>
-    <div id="adminReports" class="stack"><p class="muted small">Loading reports…</p></div>
-    <details style="margin-top:20px"><summary style="font-size:1.25em;font-weight:700;cursor:pointer">All members ▾</summary>
+    <details style="margin-top:10px"><summary style="font-size:1.25em;font-weight:700;cursor:pointer">Open reports</summary><div id="adminReports" class="stack" style="margin-top:10px"><p class="muted small">Loading reports…</p></div></details>
+    <details style="margin-top:20px"><summary style="font-size:1.25em;font-weight:700;cursor:pointer">All members</summary>
     <p class="small muted">Everyone with an account, whether or not they show a pin on the map. Street addresses and exact locations are never shown here.</p>
     <input id="adminMemberSearch" type="search" placeholder="Search name, username, email, city, service…" style="margin-bottom:10px">
     <div id="adminMembers" class="stack"><p class="muted small">Loading members…</p></div></details>
-    <details style="margin-top:20px"><summary style="font-size:1.25em;font-weight:700;cursor:pointer">Recent actions ▾</summary>
+    <details style="margin-top:20px"><summary style="font-size:1.25em;font-weight:700;cursor:pointer">Recent actions</summary>
     <div id="adminActions" class="stack" style="margin-top:10px"><p class="muted small">Loading…</p></div></details>
   </div>`;
 }
@@ -80,7 +79,7 @@ export async function renderAdminPanel(root, me) {
     return m ? (m.display_name || m.username) : 'a member';
   };
 
-  reportsEl.innerHTML = '<h2>Open reports</h2>' + (reports && reports.length
+  reportsEl.innerHTML = (reports && reports.length
     ? reports.map(r => `<div class="card stack">
         <div class="row between"><b>${esc(r.kind)} reported</b><span class="small muted">${new Date(r.created_at).toLocaleString()}</span></div>
         <div class="small">By ${esc(nameOf(r.reporter_id))}${r.reason ? ` — “${esc(r.reason)}”` : ''}</div>
