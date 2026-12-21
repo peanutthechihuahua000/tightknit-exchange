@@ -62,9 +62,13 @@ async function consumeRecoveryLink(){
   }
 }
 
+function withTimeout(promise, ms, fallback){
+  return Promise.race([promise, new Promise(res=>setTimeout(()=>res(fallback), ms))]);
+}
 async function boot(){
-  await consumeRecoveryLink();
-  if(!session) session = await getSession();
+  render(); // never sit on the static Loading screen
+  await withTimeout(consumeRecoveryLink(), 5000, null);
+  if(!session) session = await withTimeout(getSession(), 8000, null);
   supabase.auth.onAuthStateChange((event, newSession)=>{
     session = newSession;
     // Supabase signs the visitor into a temporary recovery session so the
@@ -85,7 +89,7 @@ async function loadProfileAndRender(){
   if(userId){
     render(); // loading/setup state, not the old account
     try{
-      const fresh = await getMyProfile(userId);
+      const fresh = await withTimeout(getMyProfile(userId), 10000, null);
       if(seq !== profileLoadSeq) return; // a newer switch happened
       // Only accept a profile that belongs to the signed-in user.
       profile = (fresh && fresh.id === userId) ? fresh : null;
@@ -287,4 +291,4 @@ function wireBack(root, toTab){
   if(b) b.addEventListener('click', ()=>{ subview=null; tab=toTab; render(); });
 }
 
-boot();
+boot().catch(()=>render());
