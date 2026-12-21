@@ -1,6 +1,6 @@
 import { supabase } from './supabaseClient.js';
 import { startCardPayment, startPayoutSetup } from './payments.js';
-import { esc } from './auth.js';
+import { esc, busy, dotsHtml } from './auth.js';
 
 // A "deal" is how the app knows something began and finished:
 //   requested -> (other person accepts) -> active
@@ -35,14 +35,15 @@ export function wireDealButtons(root, myId, onDone){
     try{
       const choice = await choosePayment(b.dataset.title, b.dataset.kind, b.dataset.amount ? parseFloat(b.dataset.amount) : null);
       if(!choice){ b.disabled = false; return; }
+      busy(b);
       await createDeal({
         myId, otherId: b.dataset.other, myRole: b.dataset.myrole,
         otherRole: b.dataset.otherrole, kind: b.dataset.kind, title: b.dataset.title,
         paymentMethod: choice.method, amountCents: choice.amountCents, tradeOffer: choice.tradeOffer, pickupAddress: choice.pickupAddress
       });
-      b.textContent = 'Requested ✓ — see Me tab';
+      delete b.dataset.busy; delete b.dataset.label; b.removeAttribute('aria-busy'); b.textContent = 'Requested ✓ — see Me tab';
       if(onDone) onDone();
-    }catch(err){ b.disabled = false; alert(err.message); }
+    }catch(err){ busy(b,false); alert(err.message); }
   }));
 }
 
@@ -110,11 +111,12 @@ export async function promptRating(deal, myId){
     paint();
     els.forEach(el=>el.addEventListener('click', ()=>{ chosen = Number(el.dataset.star); paint(); }));
     overlay.querySelector('[data-skip]').addEventListener('click', ()=>{ overlay.remove(); resolve(false); });
-    overlay.querySelector('[data-save]').addEventListener('click', async ()=>{
+    overlay.querySelector('[data-save]').addEventListener('click', async e=>{
+      busy(e.currentTarget);
       const {error} = await supabase.from('ratings').insert({
         rater_id: myId, ratee_id: otherId, role: otherRole, stars: chosen, deal_id: deal.id
       });
-      if(error){ overlay.querySelector('[data-err]').textContent = error.message; return; }
+      if(error){ busy(overlay.querySelector('[data-save]'),false); overlay.querySelector('[data-err]').textContent = error.message; return; }
       overlay.remove(); resolve(true);
     });
   });
@@ -123,13 +125,13 @@ export async function promptRating(deal, myId){
 export function myDealsHtml(){
   return `<div class="wrap"><div class="card stack">
     <details><summary style="font-size:1.25em;font-weight:700;cursor:pointer">Payments</summary>
-      <div class="stack" style="margin-top:10px">
-        <button class="btn" id="payoutSetupBtn">💳 Set up / edit card payouts</button>
-        <button class="btn" id="payoutRemoveBtn">Remove payout info</button>
+      <div class="pay-btns">
+        <button class="btn auto" id="payoutSetupBtn">💳 Set up</button>
+        <button class="btn auto" id="payoutRemoveBtn">Remove</button>
       </div>
     </details>
-    <details open><summary style="font-size:1.25em;font-weight:700;cursor:pointer">Activity</summary><div id="activityInbox" class="stack" style="margin-top:10px"><p class="small muted">Loading…</p></div></details>
-    <details><summary style="font-size:1.25em;font-weight:700;cursor:pointer">My deals</summary><div id="myDeals" class="stack" style="margin-top:10px"><p class="small muted">Loading…</p></div></details>
+    <details open><summary style="font-size:1.25em;font-weight:700;cursor:pointer">Activity</summary><div id="activityInbox" class="stack" style="margin-top:10px"><p class="small muted">${dotsHtml}</p></div></details>
+    <details><summary style="font-size:1.25em;font-weight:700;cursor:pointer">My deals</summary><div id="myDeals" class="stack" style="margin-top:10px"><p class="small muted">${dotsHtml}</p></div></details>
   </div></div>`;
 }
 
@@ -177,18 +179,32 @@ export function dealActionsHtml(d, myId, otherName, rated){
 
 export async function renderMyDeals(root, myId, onChanged){
   const payoutBtn = root.querySelector('#payoutSetupBtn');
-  if(payoutBtn) payoutBtn.onclick = async ()=>{
-    payoutBtn.disabled = true;
-    try{ await startPayoutSetup(); }
-    catch(e){ toast(e.message || 'Payout setup could not start.'); payoutBtn.disabled = false; }
-  };
   const removeBtn = root.querySelector('#payoutRemoveBtn');
+  // Label is Set up until a payout account exists, then Edit; Remove only
+  // shows once there is something to remove. Fetched without blocking the
+  // rest of the Me tab.
+  supabase.from('profiles').select('stripe_account_id').eq('id', myId).maybeSingle()
+    .then(({data, error})=>{
+      if(error || !payoutBtn || payoutBtn.dataset.busy) return;
+      const setUp = !!(data && data.stripe_account_id);
+      payoutBtn.innerHTML = setUp ? '💳 Edit' : '💳 Set up';
+      if(removeBtn) removeBtn.style.display = setUp ? '' : 'none';
+    });
+  if(payoutBtn) payoutBtn.onclick = async ()=>{
+    busy(payoutBtn);
+    try{ await startPayoutSetup(); }
+    catch(e){ toast(e.message || 'Payout setup could not start.'); busy(payoutBtn,false); }
+  };
   if(removeBtn) removeBtn.onclick = async ()=>{
     if(!confirm('Remove your payout info from Tightknit? You will not be able to receive card payments until you set it up again.')) return;
-    removeBtn.disabled = true;
+    busy(removeBtn);
     const {error} = await supabase.from('profiles').update({stripe_account_id:null}).eq('id', myId);
-    if(error){ toast('Could not remove payout info: ' + error.message); removeBtn.disabled = false; }
-    else toast('Payout info removed.');
+    if(error){ toast('Could not remove payout info: ' + error.message); busy(removeBtn,false); }
+    else {
+      toast('Payout info removed.');
+      busy(removeBtn,false); removeBtn.style.display='none';
+      if(payoutBtn) payoutBtn.innerHTML='💳 Set up';
+    }
   };
   renderActivity(root, myId, onChanged);
   const box = root.querySelector('#myDeals');
@@ -221,7 +237,7 @@ export async function renderMyDeals(root, myId, onChanged){
   box.querySelectorAll('[data-deal-act]').forEach(b=>b.addEventListener('click', async ()=>{
     const deal = deals.find(d=>d.id===b.dataset.id);
     const act = b.dataset.dealAct;
-    b.disabled = true;
+    if(act!=='view-trade' && act!=='set-amount') busy(b); else b.disabled = true;
     try{
       if(act==='delivery-step' || act==='delivery-map'){ return; }
       else if(act==='view-trade'){
@@ -260,7 +276,7 @@ export async function renderMyDeals(root, myId, onChanged){
       }
       await renderMyDeals(root, myId, onChanged);
       if(onChanged) onChanged();
-    }catch(err){ alert(err.message); b.disabled = false; }
+    }catch(err){ alert(err.message); busy(b,false); }
   }));
   wireDeliveryButtons(box, deals, root, myId, onChanged);
 }
@@ -324,10 +340,10 @@ export async function renderActivity(root, myId, onChanged){
   wireDealActions(box, deals||[], myId, names, rerender);
   box.querySelectorAll('[data-inbox-contact]').forEach(card=>{
     const id=card.dataset.inboxContact;
-    card.querySelector('[data-inbox-ignore]').onclick=async()=>{ await supabase.rpc('respond_contact_request',{p_id:id,p_accept:false}); rerender(); };
+    card.querySelector('[data-inbox-ignore]').onclick=async e=>{ busy(e.currentTarget); await supabase.rpc('respond_contact_request',{p_id:id,p_accept:false}); rerender(); };
     card.querySelector('[data-inbox-share-toggle]').onclick=()=>{ const o=card.querySelector('[data-inbox-opts]'); o.hidden=!o.hidden; };
     card.querySelector('[data-inbox-share]').onclick=async e=>{
-      e.target.disabled=true; e.target.textContent='Sharing…';
+      busy(e.currentTarget);
       await supabase.rpc('respond_contact_request',{p_id:id,p_accept:true,
         p_phone:card.querySelector('[data-share-phone]').checked,
         p_email:card.querySelector('[data-share-email]').checked,
@@ -336,13 +352,14 @@ export async function renderActivity(root, myId, onChanged){
     };
   });
   box.querySelectorAll('[data-inbox-job]').forEach(b=>b.onclick=async()=>{
+    busy(b);
     const act=b.dataset.inboxJob, id=b.dataset.id;
     const patch = act==='proceed' ? {stage:'proceed'}
       : (act==='ignore'||act==='reject') ? {stage:'closed',status:'declined'}
       : {stage:b.dataset.stage==='hire_sent'?'hired':'interview_accepted'};
     const {data,error}=await supabase.from('job_applications').update(patch).eq('id',id).select('id');
-    if(error){ alert(error.message); return; }
-    if(!data||!data.length){ alert('Could not update that application.'); return; }
+    if(error){ alert(error.message); busy(b,false); return; }
+    if(!data||!data.length){ alert('Could not update that application.'); busy(b,false); return; }
     rerender();
   });
 }
@@ -356,7 +373,7 @@ function wireDeliveryButtons(box, deals, root, myId, onChanged){
     const seq=DELIVERY_STEPS[deal.payment_method]||DELIVERY_STEPS.card;
     if(deal.payment_method==='card' && deal.amount_cents && !deal.paid){ alert('Waiting for card payment first.'); return; }
     const idx=Math.max(0, seq.indexOf(deal.delivery_step||seq[0]));
-    btn.disabled=true;
+    busy(btn);
     if(idx>=seq.length-1){
       await supabase.from('deals').update({status:'awaiting_confirmation',finished_by:myId,delivery_step:'done'}).eq('id',deal.id);
     } else {
@@ -366,6 +383,7 @@ function wireDeliveryButtons(box, deals, root, myId, onChanged){
   });
   box.querySelectorAll('[data-delivery-map]').forEach(btn=>btn.onclick=async e=>{
     e.stopPropagation();
+    busy(btn);
     const deal=deals.find(d=>d.id===btn.dataset.deliveryMap);
     const step=deal?.delivery_step||'';
     const toPickup = step.includes('pickup') || step==='picked_up';
@@ -378,6 +396,7 @@ function wireDeliveryButtons(box, deals, root, myId, onChanged){
       const {data} = await supabase.rpc('get_delivery_address',{p_deal:btn.dataset.deliveryMap});
       addr=data;
     }
+    busy(btn,false);
     if(addr) window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(addr),'_blank');
     else alert(toPickup?'No seller pickup address on file. Ask the buyer.':'No precise address on file for this delivery.');
   });
@@ -392,7 +411,7 @@ export function wireDealActions(container, deals, myId, names, rerender){
       setTimeout(()=>{ b.dataset.armed=''; b.textContent='Cancel'; },4000);
       return;
     }
-    b.disabled = true;
+    if(act==='view-trade' || act==='set-amount') b.disabled = true; else busy(b);
     try{
       if(act==='set-amount'){ const ok=await setDealAmount(deal); b.disabled=false; if(ok && rerender) await rerender(); return; }
       else if(act==='view-trade'){ showTradeOffer(deal, names[deal.party_a===myId?deal.party_b:deal.party_a]); b.disabled=false; return; }
@@ -418,7 +437,7 @@ export function wireDealActions(container, deals, myId, names, rerender){
       else if(act==='rate') await promptRating(deal, myId);
       else if(act==='skip-rate'){ b.closest('[data-deal-prompt]')?.remove(); return; }
       if(rerender) await rerender();
-    }catch(err){ alert(err.message); b.disabled=false; }
+    }catch(err){ alert(err.message); busy(b,false); }
   }));
   wireDeliveryButtons(container, deals, null, myId, rerender);
 }
@@ -461,18 +480,19 @@ function tradeOfferForm(existing){
     overlay.querySelector('[data-t-save]').onclick=async e=>{
       const title=overlay.querySelector('[data-t-title]').value.trim();
       if(!title){ overlay.querySelector('[data-t-err]').textContent='Give your trade a title.'; return; }
-      e.target.disabled=true; e.target.textContent='Saving…';
+      busy(e.currentTarget);
       const photos=[...(o.photos||[])];
       const files=overlay.querySelector('[data-t-photos]').files;
       try{
         const {data:{user}} = await supabase.auth.getUser();
-        for(const file of files){
+        const urls = await Promise.all([...files].map(async file=>{
           const path=`${user.id}/trade-${Date.now()}-${Math.random().toString(36).slice(2,8)}.${file.type==='image/png'?'png':'jpg'}`;
           const {error}=await supabase.storage.from('listing-photos').upload(path,file);
           if(error) throw error;
-          photos.push(supabase.storage.from('listing-photos').getPublicUrl(path).data.publicUrl);
-        }
-      }catch(err){ overlay.querySelector('[data-t-err]').textContent=err.message; e.target.disabled=false; e.target.textContent='Save offer'; return; }
+          return supabase.storage.from('listing-photos').getPublicUrl(path).data.publicUrl;
+        }));
+        photos.push(...urls);
+      }catch(err){ overlay.querySelector('[data-t-err]').textContent=err.message; busy(e.currentTarget,false); return; }
       overlay.remove();
       resolve({title, category:overlay.querySelector('[data-t-category]').value,
         value:(()=>{const n=parseMoney(overlay.querySelector('[data-t-value]').value);return isNaN(n)?'':fmtMoney(n);})(),
@@ -496,9 +516,9 @@ export function setDealAmount(deal){
     overlay.querySelector('[data-save]').onclick=async e=>{
       const amt=parseMoney(overlay.querySelector('[data-amt]').value);
       if(!(amt>0)){ overlay.querySelector('[data-err]').textContent='Enter the agreed amount.'; return; }
-      e.target.disabled=true;
+      busy(e.currentTarget);
       const {data,error}=await supabase.from('deals').update({amount_cents:Math.round(amt*100)}).eq('id',deal.id).select('id');
-      if(error || !data || !data.length){ overlay.querySelector('[data-err]').textContent=error?error.message:'Could not save the amount.'; e.target.disabled=false; return; }
+      if(error || !data || !data.length){ overlay.querySelector('[data-err]').textContent=error?error.message:'Could not save the amount.'; busy(e.currentTarget,false); return; }
       deal.amount_cents=Math.round(amt*100);
       overlay.remove(); resolve(true);
     };

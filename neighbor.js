@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient.js';
-import { esc } from './auth.js';
+import { esc, busy, dotsHtml } from './auth.js';
 import { getContacts } from './contacts.js';
 import { wireDealButtons, choosePayment, createDeal, fmtMoney } from './deals.js';
 
@@ -103,11 +103,11 @@ export async function openNeighborProfile(n, myId){
     ${professionsHtml(n.professions)}
     ${n.delivery_driver?'<div>🚗 Delivers for neighbors</div>':''}
     ${n.about?`<p class="small">${esc(n.about)}</p>`:''}
-    <details style="margin-top:8px"><summary style="cursor:pointer"><b>Contact</b></summary><div data-contact class="small" style="margin-top:6px">Loading…</div></details>
+    <details style="margin-top:8px"><summary style="cursor:pointer"><b>Contact</b></summary><div data-contact class="small" style="margin-top:6px">${dotsHtml}</div></details>
     <h3 style="margin:10px 0 4px">Ratings</h3>
-    <div data-ratings class="stack" style="gap:2px">Loading…</div>
+    <div data-ratings class="stack" style="gap:2px">${dotsHtml}</div>
     <h3 style="margin:10px 0 4px">Public activity</h3>
-    <div data-activity class="stack" style="gap:4px">Loading…</div>
+    <div data-activity class="stack" style="gap:4px">${dotsHtml}</div>
     ${n.id!==myId?`<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:10px">
       ${(n.professions||[]).length?`<button class="btn sm primary" data-service-request>Request service</button>`:''}
       ${n.delivery_driver?`<button class="btn sm primary" data-deal data-other="${n.id}" data-myrole="client" data-otherrole="driver" data-kind="delivery" data-title="Delivery by ${esc(n.display_name)}">Request delivery</button>`:''}
@@ -124,25 +124,26 @@ export async function openNeighborProfile(n, myId){
     const prefill = services.filter(sv=>picked.includes(sv.name)).reduce((sum,sv)=>sum+(Number(sv.price)||0),0);
     const choice = await choosePayment(`Service from ${n.display_name}`, 'service', prefill>0?prefill:null);
     if(!choice) return;
+    busy(svcBtn);
     try{
       await createDeal({myId, otherId:n.id, myRole:'client', otherRole:'provider', kind:'service',
         title:`Service from ${n.display_name}: ${picked.join(', ')}`,
         paymentMethod:choice.method, amountCents:choice.amountCents, tradeOffer:choice.tradeOffer});
-      svcBtn.textContent='Requested ✓ — see neighbors list'; svcBtn.disabled=true;
-    }catch(err){ alert(err.message); }
+      delete svcBtn.dataset.busy; delete svcBtn.dataset.label; svcBtn.removeAttribute('aria-busy'); svcBtn.textContent='Requested ✓ — see neighbors list'; svcBtn.disabled=true;
+    }catch(err){ busy(svcBtn,false); alert(err.message); }
   };
 
-  const [contacts, byRole, listings, posts, jobs] = await Promise.all([
+  const [contacts, byRole, listings, posts, jobs, myReqRes] = await Promise.all([
     getContacts([n.id]),
     fetchRatings(n.id),
     supabase.from('listings').select('title,price,sold,created_at').eq('owner_id', n.id).order('created_at',{ascending:false}).limit(5),
     supabase.from('posts').select('body,created_at').eq('author_id', n.id).order('created_at',{ascending:false}).limit(5),
-    supabase.from('jobs').select('title,created_at').eq('owner_id', n.id).order('created_at',{ascending:false}).limit(5)
+    supabase.from('jobs').select('title,created_at').eq('owner_id', n.id).order('created_at',{ascending:false}).limit(5),
+    supabase.from('contact_requests').select('status,shared,shared_at').eq('requester_id', myId).eq('target_id', n.id).maybeSingle()
   ]);
   const c = contacts[n.id];
   const contactEl = overlay.querySelector('[data-contact]');
-  const {data: myReq} = await supabase.from('contact_requests')
-    .select('status,shared,shared_at').eq('requester_id', myId).eq('target_id', n.id).maybeSingle();
+  const myReq = myReqRes.data;
   const expired = myReq && myReq.shared_at && (Date.now()-new Date(myReq.shared_at).getTime() > 5*60*60*1000);
   const shared = myReq && myReq.status==='accepted' && !expired ? (myReq.shared||{}) : {};
   if(shared.address && !/[A-Za-z0-9]/.test(shared.address)) shared.address=null;
@@ -156,7 +157,7 @@ export async function openNeighborProfile(n, myId){
     contactEl.innerHTML = `<div class="row between" style="gap:8px"><span class="muted">${expired?'Shared contact info expired.':myReq&&myReq.status==='declined'?'They declined to share contact info.':'No contact info on file yet'}</span>${n.id!==myId?'<button class="btn sm primary" data-ask-contact>Ask</button>':''}</div>`;
     const askBtn = contactEl.querySelector('[data-ask-contact]');
     if(askBtn) askBtn.onclick = async ()=>{
-      askBtn.disabled = true;
+      busy(askBtn);
       const {error} = await supabase.from('contact_requests')
         .upsert({requester_id:myId, target_id:n.id, status:'pending', shared:null},
                 {onConflict:'requester_id,target_id'});

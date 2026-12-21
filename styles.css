@@ -151,3 +151,14 @@ input,select,textarea{font-size:16px}
 .kind-contact{border:2px solid transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,conic-gradient(from var(--req-angle),transparent 0 70%,var(--accent) 85%,transparent 100%) border-box;animation:req-spin 2.5s linear infinite}
 
 .kind-jobapp{border:2px solid transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,conic-gradient(from var(--req-angle),transparent 0 70%,#f97316 85%,transparent 100%) border-box;animation:req-spin 2.5s linear infinite}
+
+/* v113: three gray loading dots */
+.dots{display:inline-flex;gap:5px;align-items:center;vertical-align:middle;padding:3px 2px}
+.dots span{width:7px;height:7px;border-radius:50%;background:#9aa3b2;animation:dot-pulse 1s ease-in-out infinite}
+.dots span:nth-child(2){animation-delay:.15s}
+.dots span:nth-child(3){animation-delay:.3s}
+@keyframes dot-pulse{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-2px)}}
+.btn[disabled]{opacity:.65;cursor:default}
+.btn.auto{width:auto;align-self:flex-start}
+.pay-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+@media (prefers-reduced-motion:reduce){.dots span{animation:none;opacity:.6}}

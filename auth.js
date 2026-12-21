@@ -1,5 +1,20 @@
 import { supabase } from './supabaseClient.js';
 
+export const dotsHtml = '<span class="dots" role="status" aria-label="Loading"><span></span><span></span><span></span></span>';
+export const loadingHtml = '<p class="muted small">' + dotsHtml + '</p>';
+// Put a button into the three-gray-dots waiting state (disabled), or restore it.
+export function busy(btn, on=true){
+  if(!btn) return;
+  if(on){
+    if(btn.dataset.busy) return;
+    btn.dataset.busy='1'; btn.dataset.label=btn.innerHTML;
+    btn.disabled=true; btn.innerHTML=dotsHtml; btn.setAttribute('aria-busy','true');
+  }else{
+    btn.disabled=false;
+    if(btn.dataset.label!=null) btn.innerHTML=btn.dataset.label;
+    delete btn.dataset.busy; delete btn.dataset.label; btn.removeAttribute('aria-busy');
+  }
+}
 export function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 
 export async function getSession(){
@@ -75,6 +90,7 @@ export function wireAuthForm(root, onDone){
     errBox.textContent='';
     const kind = form.dataset.form;
     const d = Object.fromEntries(new FormData(form).entries());
+    const submitBtn = form.querySelector('button[type=submit]'); busy(submitBtn);
     try{
       if(kind==='signin'){
         const {error} = await supabase.auth.signInWithPassword({email:(d.email||'').trim(), password:d.password});
@@ -102,6 +118,7 @@ export function wireAuthForm(root, onDone){
         onDone({refresh:true, navigate:'signin', message:'Password updated. You are signed in.'});
       }
     }catch(err){
+      busy(submitBtn,false);
       errBox.textContent = err.message || 'Something went wrong.';
     }
   });

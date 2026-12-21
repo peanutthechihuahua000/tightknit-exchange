@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient.js';
-import { getSession, getMyProfile, authGateHtml, wireAuthForm } from './auth.js';
+import { getSession, getMyProfile, authGateHtml, wireAuthForm, dotsHtml } from './auth.js';
 import { setupFormHtml, profileEditHtml, wireSetupForm, wireProfileEdit } from './profile.js';
 import { mapViewHtml, initMap } from './map.js';
 import { marketViewHtml, renderListings, newListingFormHtml, wireNewListingForm, wireListingActions } from './market.js';
@@ -164,7 +164,7 @@ function render(){
       const rb = app.querySelector('#profileRetryBtn');
       if(rb) rb.addEventListener('click', ()=>loadProfileAndRender());
     }else{
-      app.innerHTML = `<div class="wrap" style="padding-top:30px"><p class="muted">Loading…</p></div>`;
+      app.innerHTML = `<div class="wrap" style="padding-top:30px"><p class="muted">${dotsHtml}</p></div>`;
     }
     return;
   }

@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient.js';
-import { esc } from './auth.js';
+import { esc, busy, loadingHtml } from './auth.js';
 import { checkFields } from './moderation.js';
 import { reportButtonHtml, wireReportButtons } from './reports.js';
 
@@ -14,7 +14,7 @@ export function alertsViewHtml(){
 
 export async function renderAlerts(root, myId, canModerate=false){
   const el = root.querySelector('#alertResults');
-  el.innerHTML = '<p class="muted small">Loading…</p>';
+  el.innerHTML = loadingHtml;
   const {data, error} = await supabase.from('alerts')
     .select('*, profiles!alerts_author_id_fkey(display_name)')
     .order('created_at',{ascending:false}).limit(100);
@@ -58,6 +58,7 @@ export function wireNewAlertForm(root, userId, onDone){
     e.preventDefault();
     const errBox = form.querySelector('.err'); errBox.textContent='';
     const d = Object.fromEntries(new FormData(form).entries());
+    const submitBtn = form.querySelector('button[type=submit]'); busy(submitBtn);
     try{
       if(!d.title || !d.title.trim()) throw new Error('Give the alert a title.');
       const blocked = checkFields([d.title, d.details], {allowDiscussion:true});
@@ -67,13 +68,14 @@ export function wireNewAlertForm(root, userId, onDone){
       });
       if(error) throw error;
       onDone();
-    }catch(err){ errBox.textContent = err.message || 'Could not post that alert.'; }
+    }catch(err){ busy(submitBtn,false); errBox.textContent = err.message || 'Could not post that alert.'; }
   });
 }
 
 export function wireAlertActions(root, onChanged){
   wireReportButtons(root);
   root.querySelectorAll('[data-act=toggle-resolved]').forEach(b=>b.addEventListener('click', async ()=>{
+    busy(b);
     await supabase.from('alerts').update({resolved: b.dataset.resolved!=='true'}).eq('id', b.dataset.id);
     onChanged();
   }));

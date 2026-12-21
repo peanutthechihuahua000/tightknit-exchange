@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient.js';
-import { esc } from './auth.js';
+import { esc, busy, loadingHtml } from './auth.js';
 import { checkFields } from './moderation.js';
 import { reportButtonHtml, wireReportButtons } from './reports.js';
 import { getContacts } from './contacts.js';
@@ -21,7 +21,7 @@ export function marketViewHtml(){
 
 export async function renderListings(root, myId, canModerate=false){
   const el = root.querySelector('#listingResults');
-  el.innerHTML = '<p class="muted small">Loading…</p>';
+  el.innerHTML = loadingHtml;
   const {data, error} = await supabase.from('listings').select('*, profiles!listings_owner_id_fkey(display_name)').order('created_at',{ascending:false});
   if(error){ el.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
   if(!data.length){ el.innerHTML = '<div class="card muted">No listings yet. Be the first to post one!</div>'; return; }
@@ -140,6 +140,7 @@ export function wireNewListingForm(root, userId, onDone){
     e.preventDefault();
     const errBox = form.querySelector('.err'); errBox.textContent='';
     const d = Object.fromEntries(new FormData(form).entries());
+    const submitBtn = form.querySelector('button[type=submit]'); busy(submitBtn);
     try{
       if(!d.title || !(parseMoney(d.price)>=0) || !String(d.price).trim()) throw new Error('Add a title and a price.');
       d.price = fmtMoney(parseMoney(d.price));
@@ -157,8 +158,6 @@ export function wireNewListingForm(root, userId, onDone){
       }
       if(!(await earnExtras(photoCount, !!vf)))
         throw new Error(`No problem — remove the extras to post free, or watch the ad to keep them.`);
-      const submitBtn = form.querySelector('button[type=submit]');
-      if(submitBtn){ submitBtn.disabled = true; submitBtn.textContent = 'Posting…'; }
       const [photos, video_url] = await Promise.all([
         photoCount ? uploadListingPhotos(userId, fileInput.files) : Promise.resolve([]),
         vf ? uploadListingVideo(userId, vf) : Promise.resolve(null)
@@ -174,8 +173,7 @@ export function wireNewListingForm(root, userId, onDone){
       onDone();
     }catch(err){
       errBox.textContent = err.message || 'Could not post that listing.';
-      const submitBtn = form.querySelector('button[type=submit]');
-      if(submitBtn){ submitBtn.disabled = false; submitBtn.textContent = 'Post listing'; }
+      busy(submitBtn,false);
     }
   });
 }
@@ -184,27 +182,30 @@ export async function wireListingActions(root, onChanged, myId){
   wireReportButtons(root);
   if(myId) wireDealButtons(root, myId);
   root.querySelectorAll('[data-act=toggle-sold]').forEach(b=>b.addEventListener('click', async ()=>{
+    busy(b);
     await supabase.from('listings').update({sold: b.dataset.sold!=='true'}).eq('id', b.dataset.id);
     onChanged();
   }));
   root.querySelectorAll('[data-act=delete-listing]').forEach(b=>b.addEventListener('click', async ()=>{
     if(b.dataset.armed!=='1'){ b.dataset.armed='1'; b.textContent='Tap again to delete'; setTimeout(()=>{ b.dataset.armed=''; b.textContent='Delete'; },4000); return; }
-    b.disabled=true; b.textContent='Deleting…';
+    busy(b);
     const {data, error} = await supabase.from('listings').delete().eq('id', b.dataset.id).select('id');
-    if(error){ alert(error.message); b.disabled=false; b.dataset.armed=''; b.textContent='Delete'; return; }
-    if(!data || !data.length){ alert('Could not delete that listing.'); b.disabled=false; b.dataset.armed=''; b.textContent='Delete'; return; }
+    if(error){ alert(error.message); busy(b,false); b.dataset.armed=''; b.textContent='Delete'; return; }
+    if(!data || !data.length){ alert('Could not delete that listing.'); busy(b,false); b.dataset.armed=''; b.textContent='Delete'; return; }
     onChanged();
   }));
   root.querySelectorAll('[data-act=highlight-listing]').forEach(b=>b.addEventListener('click', async ()=>{
+    busy(b);
     const ok = await showAdGate('Watch a short ad to highlight this listing at the top of the Marketplace for 24 hours.');
-    if(!ok) return;
+    if(!ok){ busy(b,false); return; }
     const {error} = await supabase.from('listings')
       .update({highlighted_until: new Date(Date.now() + 86400000).toISOString()})
       .eq('id', b.dataset.id);
-    if(error){ alert(error.message); return; }
+    if(error){ alert(error.message); busy(b,false); return; }
     onChanged();
   }));
   root.querySelectorAll('[data-act=extend-listing]').forEach(b=>b.addEventListener('click', async ()=>{
+    busy(b);
     const ok = await showAdGate('Watch a short ad to keep this listing up for 2 more weeks.');
     if(!ok) return;
     const current = new Date(b.dataset.expires).getTime();
@@ -212,7 +213,7 @@ export async function wireListingActions(root, onChanged, myId){
     const {error} = await supabase.from('listings')
       .update({expires_at: new Date(base + 14*86400000).toISOString()})
       .eq('id', b.dataset.id);
-    if(error){ alert(error.message); return; }
+    if(error){ alert(error.message); busy(b,false); return; }
     onChanged();
   }));
 }

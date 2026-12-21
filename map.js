@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient.js';
-import { esc } from './auth.js';
+import { esc, busy } from './auth.js';
 import { openNeighborProfile, professionsHtml } from './neighbor.js';
 import { dealActionsHtml, wireDealActions, amountHtml, wireMoneyInput, parseMoney, fmtMoney } from './deals.js';
 
@@ -250,6 +250,7 @@ export async function initMap(root, me, onProfileUpdated){
     const reqCenter = [...center], reqRadius = radiusMiles;
     // Preferred: server returns approximate (jittered) pins and rounded
     // distances only — exact neighbor coordinates never reach the browser.
+    const activityPromise = loadContactRequests();
     const rpc = await supabase.rpc('neighbor_pins', {
       my_lat: reqCenter[0], my_lng: reqCenter[1], p_radius: reqRadius
     });
@@ -259,7 +260,7 @@ export async function initMap(root, me, onProfileUpdated){
       allNeighbors = rpc.data
         .map(n=>({ ...n, distance: Number(n.distance_miles) }))
         .sort((a,b)=> a.distance - b.distance);
-      await loadContactRequests();
+      await activityPromise;
       renderList();
       return;
     }
@@ -273,7 +274,7 @@ export async function initMap(root, me, onProfileUpdated){
       .map(n=>({ ...n, distance: milesBetween(reqCenter[0], reqCenter[1], n.lat, n.lng) }))
       .filter(n=> n.distance <= reqRadius)
       .sort((a,b)=> a.distance - b.distance);
-    await loadContactRequests();
+    await activityPromise;
     renderList();
   }
 
@@ -285,29 +286,30 @@ export async function initMap(root, me, onProfileUpdated){
   let jobPrompts = {}; // other_id -> [apps]
   const viewedApps = new Set();
   async function loadContactRequests(){
-    const {data: reqs} = await supabase.from('contact_requests')
-      .select('id,requester_id').eq('target_id', me.id).eq('status','pending');
-    pendingRequests = {};
-    (reqs||[]).forEach(r=>pendingRequests[r.requester_id]=r.id);
-    const {data: dels} = await supabase.from('deals')
-      .select('id,party_a,title,payment_method,amount_cents')
-      .eq('party_b', me.id).eq('role_b','driver').eq('kind','delivery').eq('status','requested');
-    pendingDeliveries = {};
-    (dels||[]).forEach(d=>pendingDeliveries[d.party_a]=d);
-    const [{data: myDeals},{data: ratings}] = await Promise.all([
+    // All five lookups at once instead of one after another.
+    const [{data: reqs},{data: dels},{data: myDeals},{data: ratings},{data: apps}] = await Promise.all([
+      supabase.from('contact_requests')
+        .select('id,requester_id').eq('target_id', me.id).eq('status','pending'),
+      supabase.from('deals')
+        .select('id,party_a,title,payment_method,amount_cents')
+        .eq('party_b', me.id).eq('role_b','driver').eq('kind','delivery').eq('status','requested'),
       supabase.from('deals').select('*').or(`party_a.eq.${me.id},party_b.eq.${me.id}`)
         .in('status',['requested','active','awaiting_confirmation']),
-      supabase.from('ratings').select('deal_id').eq('rater_id', me.id)
+      supabase.from('ratings').select('deal_id').eq('rater_id', me.id),
+      supabase.from('job_applications')
+        .select('*, jobs!inner(id,title,owner_id)')
+        .in('stage',['applied','proceed','interview_sent','interview_accepted','hire_sent'])
     ]);
+    pendingRequests = {};
+    (reqs||[]).forEach(r=>pendingRequests[r.requester_id]=r.id);
+    pendingDeliveries = {};
+    (dels||[]).forEach(d=>pendingDeliveries[d.party_a]=d);
     myRated = new Set((ratings||[]).map(r=>r.deal_id));
     activeDeals = {};
     (myDeals||[]).forEach(d=>{
       const other = d.party_a===me.id ? d.party_b : d.party_a;
       (activeDeals[other] = activeDeals[other] || []).push(d);
     });
-    const {data: apps} = await supabase.from('job_applications')
-      .select('*, jobs!inner(id,title,owner_id)')
-      .in('stage',['applied','proceed','interview_sent','interview_accepted','hire_sent']);
     jobPrompts = {};
     (apps||[]).forEach(a=>{
       const employer = a.jobs.owner_id;
@@ -321,7 +323,7 @@ export async function initMap(root, me, onProfileUpdated){
       btn.addEventListener('click', async e=>{
         e.stopPropagation();
         const id = btn.dataset.delAccept || btn.dataset.delDecline;
-        btn.disabled = true;
+        busy(btn);
         const del = Object.values(pendingDeliveries).find(d=>d.id===id);
         const firstStep = del && del.payment_method!=='card' ? 'depart_buyer' : 'depart_pickup';
         await supabase.from('deals').update({status: btn.dataset.delAccept?'active':'cancelled', delivery_step: btn.dataset.delAccept?firstStep:null}).eq('id', id);
@@ -332,7 +334,8 @@ export async function initMap(root, me, onProfileUpdated){
       const id=card.dataset.contactReq;
       const stop=e=>e.stopPropagation();
       card.querySelectorAll('button,input,label').forEach(el=>el.addEventListener('click',stop));
-      card.querySelector('[data-req-decline]').onclick=async()=>{
+      card.querySelector('[data-req-decline]').onclick=async e=>{
+        busy(e.currentTarget);
         await supabase.rpc('respond_contact_request',{p_id:id,p_accept:false});
         await loadContactRequests(); renderList();
       };
@@ -341,7 +344,7 @@ export async function initMap(root, me, onProfileUpdated){
         opts.hidden=!opts.hidden;
       };
       card.querySelector('[data-req-share]').onclick=async(e)=>{
-        e.target.disabled=true; e.target.textContent='Sharing…';
+        busy(e.currentTarget);
         const addr=card.querySelector(`input[name="addr-${id}"]:checked`).value;
         await supabase.rpc('respond_contact_request',{p_id:id,p_accept:true,
           p_phone:card.querySelector('[data-share-phone]').checked,
@@ -418,6 +421,7 @@ export async function initMap(root, me, onProfileUpdated){
     const rerender=async()=>{ await loadContactRequests(); renderList(); };
     root.querySelectorAll('[data-job-prompt] button').forEach(btn=>btn.addEventListener('click',e=>e.stopPropagation()));
     root.querySelectorAll('[data-job-info]').forEach(btn=>btn.onclick=async()=>{
+      busy(btn);
       const a=find(btn.dataset.jobInfo);
       const {data:contact}=await supabase.rpc('applicant_contact',{p_app:a.id});
       const c=(contact&&contact[0])||{};
@@ -429,20 +433,24 @@ export async function initMap(root, me, onProfileUpdated){
       viewedApps.add(a.id); renderList();
     });
     root.querySelectorAll('[data-job-proceed]').forEach(btn=>btn.onclick=async()=>{
+      busy(btn);
       await supabase.from('job_applications').update({stage:'proceed'}).eq('id',btn.dataset.jobProceed); rerender();
     });
     root.querySelectorAll('[data-job-ignore],[data-job-reject]').forEach(btn=>btn.onclick=async()=>{
+      busy(btn);
       const id=btn.dataset.jobIgnore||btn.dataset.jobReject;
       const {data,error}=await supabase.from('job_applications').update({stage:'closed',status:'declined'}).eq('id',id).select('id');
-      if(error){ alert(error.message); return; }
-      if(!data||!data.length){ alert('Could not update that application.'); return; }
+      if(error){ alert(error.message); busy(btn,false); return; }
+      if(!data||!data.length){ alert('Could not update that application.'); busy(btn,false); return; }
       rerender();
     });
     root.querySelectorAll('[data-job-contact]').forEach(btn=>btn.onclick=async()=>{
+      busy(btn);
       const a=find(btn.dataset.jobContact);
       const {data:contact}=await supabase.rpc('applicant_contact',{p_app:a.id});
       const c=(contact&&contact[0])||{};
       infoOverlay('Contact',`${c.phone?`<div>📞 <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a></div>`:''}${c.contact_email?`<div>✉️ <a href="mailto:${esc(c.contact_email)}">${esc(c.contact_email)}</a></div>`:''}${!c.phone&&!c.contact_email?'<p class="muted">No contact info on file.</p>':''}`);
+      busy(btn,false);
     });
     root.querySelectorAll('[data-job-interview]').forEach(btn=>btn.onclick=async()=>{
       const a=find(btn.dataset.jobInterview);
@@ -454,6 +462,7 @@ export async function initMap(root, me, onProfileUpdated){
         {name:'details',label:'Extra details'}
       ],'Send interview');
       if(!info) return;
+      busy(btn);
       await supabase.from('job_applications').update({stage:'interview_sent',interview:info}).eq('id',a.id); rerender();
     });
     root.querySelectorAll('[data-job-hire]').forEach(btn=>btn.addEventListener('click',async e=>{ e.stopPropagation(); e.preventDefault();
@@ -470,6 +479,7 @@ export async function initMap(root, me, onProfileUpdated){
         {name:'details',label:'Extra details'}
       ],'Send hire details');
       if(!info) return;
+      busy(btn);
       await supabase.from('job_applications').update({stage:'hire_sent',hire_info:info,status:'accepted'}).eq('id',a.id); rerender();
     }));
     root.querySelectorAll('[data-job-view]').forEach(btn=>btn.onclick=()=>{
@@ -485,12 +495,14 @@ export async function initMap(root, me, onProfileUpdated){
       viewedApps.add(a.id); renderList();
     });
     root.querySelectorAll('[data-job-emp-reject]').forEach(btn=>btn.onclick=async()=>{
+      busy(btn);
       const {data,error}=await supabase.from('job_applications').update({stage:'closed',status:'declined'}).eq('id',btn.dataset.jobEmpReject).select('id');
-      if(error){ alert(error.message); return; }
-      if(!data||!data.length){ alert('Could not update that application.'); return; }
+      if(error){ alert(error.message); busy(btn,false); return; }
+      if(!data||!data.length){ alert('Could not update that application.'); busy(btn,false); return; }
       rerender();
     });
     root.querySelectorAll('[data-job-emp-accept]').forEach(btn=>btn.onclick=async()=>{
+      busy(btn);
       const a=find(btn.dataset.jobEmpAccept);
       await supabase.from('job_applications').update({stage:a.stage==='hire_sent'?'hired':'interview_accepted'}).eq('id',a.id); rerender();
     });

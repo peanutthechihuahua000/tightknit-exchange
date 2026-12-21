@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient.js';
-import { esc } from './auth.js';
+import { esc, busy, loadingHtml } from './auth.js';
 import { checkContent } from './moderation.js';
 import { reportButtonHtml, wireReportButtons } from './reports.js';
 import { showAdGate } from './ads.js';
@@ -22,7 +22,7 @@ export function boardViewHtml(){
 
 export async function renderPosts(root, myId, canModerate=false){
   const el = root.querySelector('#postResults');
-  el.innerHTML = '<p class="muted small">Loading…</p>';
+  el.innerHTML = loadingHtml;
   const {data, error} = await supabase.from('posts').select('*, profiles!posts_author_id_fkey(display_name)').order('created_at',{ascending:false}).limit(100);
   if(error){ el.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
   if(!data.length){ el.innerHTML = '<div class="card muted">No posts yet.</div>'; return; }
@@ -51,6 +51,7 @@ export function wireBoardForm(root, userId, onDone){
     e.preventDefault();
     const errBox = form.querySelector('.err'); errBox.textContent='';
     const d = Object.fromEntries(new FormData(form).entries());
+    const submitBtn = form.querySelector('button[type=submit]'); busy(submitBtn);
     try{
       if(!d.body || !d.body.trim()) throw new Error('Write something first.');
       const blocked = checkContent(d.body);
@@ -70,13 +71,14 @@ export function wireBoardForm(root, userId, onDone){
       if(error) throw error;
       form.reset();
       onDone();
-    }catch(err){ errBox.textContent = err.message; }
+    }catch(err){ busy(submitBtn,false); errBox.textContent = err.message; }
   });
 }
 
 export function wireBoardActions(root, onChanged){
   wireReportButtons(root);
   root.querySelectorAll('[data-act=delete-post]').forEach(b=>b.addEventListener('click', async ()=>{
+    busy(b);
     await supabase.from('posts').delete().eq('id', b.dataset.id);
     onChanged();
   }));

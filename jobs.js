@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient.js';
-import { esc } from './auth.js';
+import { esc, busy, loadingHtml, dotsHtml } from './auth.js';
 import { checkFields } from './moderation.js';
 import { reportButtonHtml, wireReportButtons } from './reports.js';
 import { getContacts } from './contacts.js';
@@ -17,7 +17,7 @@ export function jobsViewHtml(){
 
 export async function renderJobs(root, myId, canModerate=false){
   const el = root.querySelector('#jobResults');
-  el.innerHTML = '<p class="muted small">Loading…</p>';
+  el.innerHTML = loadingHtml;
 
   const [{data: jobs, error: jobsErr}, {data: myApps, error: appsErr}] = await Promise.all([
     supabase.from('jobs').select('*, profiles!jobs_owner_id_fkey(display_name)').order('created_at', {ascending:false}).limit(100),
@@ -96,10 +96,10 @@ export async function renderJobs(root, myId, canModerate=false){
   }));
   root.querySelectorAll('[data-act=job-delete]').forEach(b=>b.addEventListener('click', async ()=>{
     if(b.dataset.armed!=='1'){ b.dataset.armed='1'; b.textContent='Tap again to delete'; setTimeout(()=>{ b.dataset.armed=''; b.textContent='Delete'; },4000); return; }
-    b.disabled=true; b.textContent='Deleting…';
+    busy(b);
     const {data, error} = await supabase.from('jobs').delete().eq('id', b.dataset.id).select('id');
-    if(error){ alert(error.message); b.disabled=false; b.dataset.armed=''; b.textContent='Delete'; return; }
-    if(!data || !data.length){ alert('Could not delete that job post.'); b.disabled=false; b.dataset.armed=''; b.textContent='Delete'; return; }
+    if(error){ alert(error.message); busy(b,false); b.dataset.armed=''; b.textContent='Delete'; return; }
+    if(!data || !data.length){ alert('Could not delete that job post.'); busy(b,false); b.dataset.armed=''; b.textContent='Delete'; return; }
     renderJobs(root, myId, canModerate);
   }));
   root.querySelectorAll('[data-act=job-apply]').forEach(b=>b.addEventListener('click', async ()=>{
@@ -130,7 +130,7 @@ function applicationForm(myId){
     document.body.appendChild(overlay);
     overlay.querySelector('[data-app-cancel]').onclick=()=>{ overlay.remove(); resolve(null); };
     overlay.querySelector('[data-app-send]').onclick=async e=>{
-      e.target.disabled=true; e.target.textContent='Sending…';
+      busy(e.currentTarget);
       let resume_url=null;
       const file=overlay.querySelector('[data-app-resume]').files[0];
       try{
@@ -140,7 +140,7 @@ function applicationForm(myId){
           if(error) throw error;
           resume_url=supabase.storage.from('listing-photos').getPublicUrl(path).data.publicUrl;
         }
-      }catch(err){ overlay.querySelector('[data-app-err]').textContent=err.message; e.target.disabled=false; e.target.textContent='Send application'; return; }
+      }catch(err){ overlay.querySelector('[data-app-err]').textContent=err.message; busy(e.currentTarget,false); return; }
       overlay.remove();
       resolve({message:overlay.querySelector('[data-app-message]').value.trim(), resume_url});
     };
@@ -148,7 +148,7 @@ function applicationForm(myId){
 }
 
 async function renderApplicants(box, jobId){
-  box.innerHTML = '<p class="small muted">Loading applicants…</p>';
+  box.innerHTML = '<p class="small muted">'+dotsHtml+'</p>';
   const {data, error} = await supabase.from('job_applications')
     .select('*, profiles!job_applications_applicant_id_fkey(display_name)')
     .eq('job_id', jobId).order('created_at', {ascending:true});
@@ -197,6 +197,7 @@ export function wireNewJobForm(root, userId, onDone){
     e.preventDefault();
     const errBox = form.querySelector('.err'); errBox.textContent='';
     const d = Object.fromEntries(new FormData(form).entries());
+    const submitBtn = form.querySelector('button[type=submit]'); busy(submitBtn);
     try{
       if(!d.title.trim() || !d.description.trim()) throw new Error('Give the job a title and a description.');
       const blocked = checkFields([d.title, d.description]);
@@ -206,6 +207,6 @@ export function wireNewJobForm(root, userId, onDone){
       });
       if(error) throw error;
       onDone();
-    }catch(err){ errBox.textContent = err.message || 'Could not post that job.'; }
+    }catch(err){ busy(submitBtn,false); errBox.textContent = err.message || 'Could not post that job.'; }
   });
 }

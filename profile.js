@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient.js';
-import { esc } from './auth.js';
+import { esc, busy } from './auth.js';
 import { checkFields } from './moderation.js';
 import { wireMoneyInputs, parseMoney, fmtMoney } from './deals.js';
 
@@ -163,6 +163,7 @@ export function wireSetupForm(root, userId, onSaved){
     const errBox = form.querySelector('.err');
     errBox.textContent='';
     const d = Object.fromEntries(new FormData(form).entries());
+    const submitBtn = form.querySelector('button[type=submit]'); busy(submitBtn);
     try{
       if(!/^[A-Za-z0-9_]{3,20}$/.test(d.username)) throw new Error('Usernames use 3-20 letters, numbers or underscores.');
       const blockedSetup = checkFields([d.username, d.display_name]);
@@ -188,7 +189,7 @@ export function wireSetupForm(root, userId, onSaved){
         }catch(picErr){ /* picture is optional — never block account setup */ }
       }
       onSaved();
-    }catch(err){ errBox.textContent = err.message || 'Could not save your profile.'; }
+    }catch(err){ busy(submitBtn,false); errBox.textContent = err.message || 'Could not save your profile.'; }
   });
 }
 
@@ -257,6 +258,7 @@ export function wireProfileEdit(root, userId, onSaved, onSignOut){
     const errBox = form.querySelector('.err');
     errBox.textContent='';
     const d = Object.fromEntries(new FormData(form).entries());
+    const submitBtn = form.querySelector('button[type=submit]'); busy(submitBtn);
     try{
       const professions = collectProfessions(root);
       const blocked = checkFields([d.display_name, d.username, d.about, JSON.stringify(professions)]);
@@ -270,19 +272,21 @@ export function wireProfileEdit(root, userId, onSaved, onSignOut){
         show_pin: !root.querySelector('#hidePin').checked
       };
       const place=[d.zip,d.city,d.state].filter(Boolean).join(' ').trim();
-      if(place){ const geo=await geocodePlace(place); if(geo){ patch.lat=geo.lat; patch.lng=geo.lng; } }
       const fileInput = root.querySelector('#avatarFile');
-      if(croppedAvatar){
-        patch.avatar_url = await uploadAvatar(userId, croppedAvatar) + '?v=' + Date.now();
-      } else if(fileInput && fileInput.files[0]){
-        patch.avatar_url = await uploadAvatar(userId, fileInput.files[0]) + '?v=' + Date.now();
-      }
+      const avatarFile = croppedAvatar || (fileInput && fileInput.files[0]) || null;
+      const [geo, avatarUrl] = await Promise.all([
+        place ? geocodePlace(place) : Promise.resolve(null),
+        avatarFile ? uploadAvatar(userId, avatarFile) : Promise.resolve(null)
+      ]);
+      if(geo){ patch.lat=geo.lat; patch.lng=geo.lng; }
+      if(avatarUrl) patch.avatar_url = avatarUrl + '?v=' + Date.now();
       const {error} = await supabase.from('profiles').update(patch).eq('id', userId);
       if(error) throw error;
       onSaved();
-    }catch(err){ errBox.textContent = err.message || 'Could not save.'; }
+    }catch(err){ busy(submitBtn,false); errBox.textContent = err.message || 'Could not save.'; }
   });
-  root.querySelector('#signOutBtn').addEventListener('click', async ()=>{
+  root.querySelector('#signOutBtn').addEventListener('click', async e=>{
+    busy(e.currentTarget);
     await supabase.auth.signOut();
     onSignOut();
   });
