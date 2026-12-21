@@ -269,6 +269,7 @@ export async function initMap(root, me, onProfileUpdated){
       allNeighbors = rpc.data
         .map(n=>({ ...n, distance: Number(n.distance_miles) }))
         .sort((a,b)=> a.distance - b.distance);
+      await loadContactRequests();
       renderList();
       return;
     }
