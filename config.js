@@ -36,4 +36,4 @@ export const REWARDED_AD_UNIT_PATH = "";
 
 // Stripe publishable key (safe to be public). TEST key for now —
 // swap to pk_live_... when payments go live.
-export const STRIPE_PUBLISHABLE_KEY = "pk_test_51UoloD0O5CdBycq44UlyCBIFlI6NqL5rkqFPbu22tis8h8I9MWf1q0J9qxIGkXzVBBs1TIY7al64MiR96IS3p6QV00KQ1Yh2Z8";
+export const STRIPE_PUBLISHABLE_KEY = "pk_live_51Uos9J03qMWAtooCJ8KXADWjLxbmUxnn5BOcPl3Wz0HVdvrQidfxlLfLXRY9y3PZ6hgXRHDGDgANfB4I7CL7AfrC00uTwgeq0A";
