@@ -1,7 +1,7 @@
 import { supabase } from './supabaseClient.js';
 import { esc } from './auth.js';
 import { openNeighborProfile, professionsHtml } from './neighbor.js';
-import { dealActionsHtml, wireDealActions } from './deals.js';
+import { dealActionsHtml, wireDealActions, amountHtml } from './deals.js';
 
 const MILES_TO_METERS = 1609.34;
 const DEFAULT_CENTER = [39.8283, -98.5795]; // center of the US, used only if we truly have no location yet
@@ -557,7 +557,7 @@ export async function initMap(root, me, onProfileUpdated){
         </div>
         ${(jobPrompts[n.id]||[]).map(a=>jobPromptHtml(a,n)).join('')}
         ${(activeDeals[n.id]||[]).map(d=>`<div data-deal-prompt style="margin-top:8px">
-          <div class="small" style="text-align:center;margin-bottom:6px">${esc(d.title)} · ${esc(d.status.replace(/_/g,' '))}${d.amount_cents?' · $'+(d.amount_cents/100).toFixed(2):''} · pay by ${esc(d.payment_method==='barter'?'trade':d.payment_method)}</div>
+          <div class="small" style="text-align:center;margin-bottom:6px">${esc(d.title)} · ${esc(d.status.replace(/_/g,' '))}${d.amount_cents?' · '+amountHtml(d):''} · pay by ${esc(d.payment_method==='barter'?'trade':d.payment_method)}</div>
           <div class="row" style="gap:6px;flex-wrap:wrap;justify-content:center">${dealActionsHtml(d, me.id, n.display_name, myRated)}</div>
         </div>`).join('')}
         ${reqId?`<div style="margin-top:8px">

@@ -45,7 +45,7 @@ export async function renderListings(root, myId, canModerate=false){
     const daysLeft = Math.max(0, Math.ceil((l._expires - now) / 86400000));
     return `<div data-filter-card data-category="${esc(l.category)}" data-search="${esc((l.title+' '+l.category+' '+(l.description||'')+' '+(seller.display_name||'')).toLowerCase())}" class="card stack ${l._highlighted && !l._expired ? 'listing-highlighted' : ''}">
       <div class="row between"><b>${l._highlighted && !l._expired ? '⭐ ' : ''}${esc(l.title)}</b>${l._expired?'<span class="pill alert">Expired</span>':l.sold?'<span class="pill">Sold</span>':'<span class="pill green">Available</span>'}</div>
-      <div class="small muted">${esc(l.category)} · ${esc(l.price)} · listed by ${esc(seller.display_name||'a neighbor')}</div>
+      <div class="small muted">${esc(l.category)} · <span style="color:#16a34a;font-weight:700">${esc(l.price)}</span> · listed by ${esc(seller.display_name||'a neighbor')}</div>
       ${photos.length?`<div class="photo-grid">${photos.map(p=>`<img src="${esc(p)}">`).join('')}</div>`:''}
       ${l.video_url?`<video class="listing-video" src="${esc(l.video_url)}" controls playsinline preload="metadata"></video>`:''}
       <p>${esc(l.description||'')}</p>
@@ -58,7 +58,7 @@ export async function renderListings(root, myId, canModerate=false){
           <button class="btn sm danger" data-act="delete-listing" data-id="${l.id}">Delete</button>
         </div>`
         :`<div class="small">Contact ${esc(seller.display_name||'the seller')}: ${esc(seller.phone||'no phone')} · ${esc(seller.contact_email||'no email')}</div>
-          <div class="row">${!l.sold?`<button class="btn sm primary" data-deal data-other="${l.owner_id}" data-myrole="buyer" data-otherrole="seller" data-kind="sale" data-title="Buy: ${esc(l.title)}">Request to buy</button>`:''}${reportButtonHtml('listing', l.id)}${canModerate?`<button class="btn sm danger" data-act="delete-listing" data-id="${l.id}">Remove (admin)</button>`:''}</div>`}
+          <div class="row">${!l.sold?`<button class="btn sm primary" data-deal data-other="${l.owner_id}" data-myrole="buyer" data-otherrole="seller" data-kind="sale" data-amount="${(String(l.price).match(/[0-9]+(\.[0-9]{1,2})?/)||[''])[0]}" data-title="Buy: ${esc(l.title)}">Request to buy</button>`:''}${reportButtonHtml('listing', l.id)}${canModerate?`<button class="btn sm danger" data-act="delete-listing" data-id="${l.id}">Remove (admin)</button>`:''}</div>`}
     </div>`;
   }).join('');
   const applyFilter=()=>{

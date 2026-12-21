@@ -121,7 +121,8 @@ export async function openNeighborProfile(n, myId){
     const services = (n.professions||[]).flatMap(p=>(p.services||[]).map(sv=>({profession:p.profession,...sv})));
     const picked = await servicePicker(n, services);
     if(!picked) return;
-    const choice = await choosePayment(`Service from ${n.display_name}`, 'service');
+    const prefill = services.filter(sv=>picked.includes(sv.name)).reduce((sum,sv)=>sum+(Number(sv.price)||0),0);
+    const choice = await choosePayment(`Service from ${n.display_name}`, 'service', prefill>0?prefill:null);
     if(!choice) return;
     try{
       await createDeal({myId, otherId:n.id, myRole:'client', otherRole:'provider', kind:'service',

@@ -33,7 +33,7 @@ export function wireDealButtons(root, myId, onDone){
   root.querySelectorAll('[data-deal]').forEach(b=>b.addEventListener('click', async ()=>{
     b.disabled = true;
     try{
-      const choice = await choosePayment(b.dataset.title, b.dataset.kind);
+      const choice = await choosePayment(b.dataset.title, b.dataset.kind, b.dataset.amount ? parseFloat(b.dataset.amount) : null);
       if(!choice){ b.disabled = false; return; }
       await createDeal({
         myId, otherId: b.dataset.other, myRole: b.dataset.myrole,
@@ -58,6 +58,7 @@ const STEP_LABEL = {
   depart_buyer:'Depart', arrive_buyer:'Arrive', got_payment:'Got payment/trade'
 };
 
+export const amountHtml = d => d.amount_cents ? `<span style="color:#16a34a;font-weight:700">$${(d.amount_cents/100).toFixed(2)}</span>` : '';
 const roleName = r => ({provider:'Provider',client:'Client',buyer:'Buyer',seller:'Seller',driver:'Driver',employer:'Employer',employee:'Employee'}[r]||r);
 
 export async function promptRating(deal, myId){
@@ -142,6 +143,8 @@ export function dealActionsHtml(d, myId, otherName, rated){
       const fee = Math.round(d.amount_cents*0.029)+30+Math.round(d.amount_cents*0.02);
       actions += `${actions?' ':''}<button class="btn sm primary" data-deal-act="pay" data-id="${d.id}">💳 Pay $${((d.amount_cents+fee)/100).toFixed(2)} by card</button>`;
     }
+    if(!d.amount_cents && d.payment_method!=='barter' && ['requested','active','awaiting_confirmation','completed'].includes(d.status))
+      actions += `${actions?' ':''}<button class="btn sm" data-deal-act="set-amount" data-id="${d.id}">💲 Set amount</button>`;
     if(d.trade_offer) actions += `${actions?' ':''}<button class="btn sm" data-deal-act="view-trade" data-id="${d.id}">🤝 View trade</button>`;
     return actions;
 }
@@ -184,7 +187,7 @@ export async function renderMyDeals(root, myId, onChanged){
     const actions = d.status==='completed' ? dealActionsHtml(d,myId,names[otherId],rated) : '';
     return `<div class="card stack" style="gap:4px">
       <div class="row between"><b>${esc(d.title)}</b><span class="pill">${esc(d.status.replace(/_/g,' '))}</span></div>
-      <div class="small muted">With ${esc(names[otherId]||'a neighbor')} · you are the ${roleName(myRole).toLowerCase()}${d.payment_method?` · pay by ${esc(d.payment_method==='barter'?'trade':d.payment_method)}`:''}${d.amount_cents?` · $${(d.amount_cents/100).toFixed(2)}`:''}${d.paid?' · PAID ✓':''}</div>
+      <div class="small muted">With ${esc(names[otherId]||'a neighbor')} · you are the ${roleName(myRole).toLowerCase()}${d.payment_method?` · pay by ${esc(d.payment_method==='barter'?'trade':d.payment_method)}`:''}${d.amount_cents?` · ${amountHtml(d)}`:''}${d.paid?' · PAID ✓':''}</div>
       ${actions?`<div class="row" style="gap:6px;flex-wrap:wrap">${actions}</div>`:''}
     </div>`;
   }).join('');
@@ -206,6 +209,7 @@ export async function renderMyDeals(root, myId, onChanged){
         overlay.addEventListener('click',e=>{ if(e.target===overlay) overlay.remove(); });
         b.disabled=false; return;
       }
+      else if(act==='set-amount'){ const ok=await setDealAmount(deal); if(ok) await renderMyDeals(root, myId, onChanged); else b.disabled=false; return; }
       else if(act==='pay'){ await startCardPayment(deal.id); return; }
       else if(act==='accept'){
         if(deal.kind==='delivery'){
@@ -284,7 +288,7 @@ export async function renderActivity(root, myId, onChanged){
     const actions=dealActionsHtml(d,myId,names[other],rated);
     return `<div class="card stack ${kindClass[d.kind]||''}" style="gap:6px" data-deal-prompt>
       <b>${esc(d.title)}</b>
-      <div class="small muted">${esc(names[other]||'A neighbor')} · ${esc(d.status.replace(/_/g,' '))}${d.amount_cents?` · $${(d.amount_cents/100).toFixed(2)}`:''} · pay by ${esc(d.payment_method==='barter'?'trade':(d.payment_method||''))}</div>
+      <div class="small muted">${esc(names[other]||'A neighbor')} · ${esc(d.status.replace(/_/g,' '))}${d.amount_cents?` · ${amountHtml(d)}`:''} · pay by ${esc(d.payment_method==='barter'?'trade':(d.payment_method||''))}</div>
       ${actions?`<div class="row" style="gap:6px;flex-wrap:wrap">${actions}</div>`:''}</div>`;
   }).join('');
   box.innerHTML=html||'<p class="small muted">Nothing waiting.</p>';
@@ -362,7 +366,8 @@ export function wireDealActions(container, deals, myId, names, rerender){
     }
     b.disabled = true;
     try{
-      if(act==='view-trade'){ showTradeOffer(deal, names[deal.party_a===myId?deal.party_b:deal.party_a]); b.disabled=false; return; }
+      if(act==='set-amount'){ const ok=await setDealAmount(deal); b.disabled=false; if(ok && rerender) await rerender(); return; }
+      else if(act==='view-trade'){ showTradeOffer(deal, names[deal.party_a===myId?deal.party_b:deal.party_a]); b.disabled=false; return; }
       else if(act==='pay'){ await startCardPayment(deal.id); return; }
       else if(act==='accept'){
         if(deal.kind==='delivery'){
@@ -448,7 +453,31 @@ function tradeOfferForm(existing){
   });
 }
 
-export function choosePayment(title, kind){
+export function setDealAmount(deal){
+  return new Promise(resolve=>{
+    const overlay=document.createElement('div'); overlay.className='ad-gate-overlay';
+    overlay.innerHTML=`<div class="ad-gate-card" style="text-align:left">
+      <h2 style="margin-top:0">Set amount</h2>
+      <p class="small muted">${esc(deal.title)}</p>
+      <label class="f">Agreed amount ($)<input data-amt type="number" min="0" step="0.01" placeholder="e.g. 1"></label>
+      <div class="err" data-err></div>
+      <button class="btn primary" data-save>Save amount</button>
+      <button class="btn" data-cancel>Cancel</button></div>`;
+    document.body.appendChild(overlay);
+    overlay.querySelector('[data-cancel]').onclick=()=>{ overlay.remove(); resolve(false); };
+    overlay.querySelector('[data-save]').onclick=async e=>{
+      const amt=parseFloat(overlay.querySelector('[data-amt]').value);
+      if(!(amt>0)){ overlay.querySelector('[data-err]').textContent='Enter the agreed amount.'; return; }
+      e.target.disabled=true;
+      const {data,error}=await supabase.from('deals').update({amount_cents:Math.round(amt*100)}).eq('id',deal.id).select('id');
+      if(error || !data || !data.length){ overlay.querySelector('[data-err]').textContent=error?error.message:'Could not save the amount.'; e.target.disabled=false; return; }
+      deal.amount_cents=Math.round(amt*100);
+      overlay.remove(); resolve(true);
+    };
+  });
+}
+
+export function choosePayment(title, kind, prefillAmount=null){
   return new Promise(resolve=>{
     const overlay = document.createElement('div');
     overlay.className = 'ad-gate-overlay';
@@ -456,7 +485,7 @@ export function choosePayment(title, kind){
       <h2 style="margin-top:0">${esc(title)}</h2>
       ${kind==='delivery'
         ? '<label class="f">Seller pickup address<input data-pickup maxlength="200" placeholder="Street, city, ZIP"></label><label class="f">Delivery miles<input data-miles type="number" min="0" step="0.1" placeholder="e.g. 6"></label><label class="f">Add a tip ($, optional)<input data-tip type="number" min="0" step="0.01" placeholder="0"></label><div class="small muted" data-delivery-fee>Delivery is $1.00 per mile, paid by the buyer.</div><input data-amount type="hidden">'
-        : '<label class="f">Agreed amount ($)<input data-amount type="number" min="0" step="0.01" placeholder="e.g. 50"></label>'}
+        : `<label class="f">Agreed amount ($)<input data-amount type="number" min="0" step="0.01" placeholder="e.g. 50" value="${prefillAmount>0?prefillAmount:''}"></label>`}
       <div class="stack" style="gap:6px;margin:10px 0">
         <label class="row"><input type="radio" name="paymethod" value="card" checked> 💳 Card <span class="small muted">(default — buyer/client covers the card fee, seller gets the full amount)</span></label>
         <label class="row"><input type="radio" name="paymethod" value="cash"> 💵 Cash</label>
@@ -479,7 +508,7 @@ export function choosePayment(title, kind){
       } else feeEl.textContent = '';
       overlay.querySelector('[data-trade-wrap]').hidden = method!=='barter';
     };
-    amountEl.addEventListener('input', updateFee);
+    amountEl.addEventListener('input', updateFee); updateFee();
     const milesEl=overlay.querySelector('[data-miles]'), tipEl=overlay.querySelector('[data-tip]');
     const updateDelivery=()=>{
       if(!milesEl) return;
@@ -506,7 +535,7 @@ export function choosePayment(title, kind){
       const amt = parseFloat(amountEl.value);
       const method = overlay.querySelector('input[name=paymethod]:checked')?.value || 'card';
       if(milesEl && !(parseFloat(milesEl.value)>0)){ feeEl.textContent = 'Enter the delivery miles.'; milesEl.focus(); return; }
-      if(method==='card' && !(amt>0)){ feeEl.textContent = 'Enter the agreed amount for card payment.'; amountEl.focus(); return; }
+      if(method!=='barter' && !(amt>0)){ feeEl.textContent = 'Enter the agreed amount.'; amountEl.focus(); return; }
       if(method==='barter' && !tradeOfferData){ feeEl.textContent = 'Tap Offer and fill in what you are trading.'; return; }
       overlay.remove();
       resolve({
