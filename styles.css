@@ -139,3 +139,13 @@ input,select,textarea{font-size:16px}
     conic-gradient(from var(--req-angle), transparent 0 70%, #22c55e 85%, transparent 100%) border-box;
   animation:req-spin 2.5s linear infinite;
 }
+
+.kind-service{border:2px solid transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,conic-gradient(from var(--req-angle),transparent 0 70%,#eab308 85%,transparent 100%) border-box;animation:req-spin 2.5s linear infinite}
+
+.kind-delivery{border:2px solid transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,conic-gradient(from var(--req-angle),transparent 0 70%,#22c55e 85%,transparent 100%) border-box;animation:req-spin 2.5s linear infinite}
+
+.kind-sale{border:2px solid transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,conic-gradient(from var(--req-angle),transparent 0 70%,#ec4899 85%,transparent 100%) border-box;animation:req-spin 2.5s linear infinite}
+
+.kind-job{border:2px solid transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,conic-gradient(from var(--req-angle),transparent 0 70%,#a855f7 85%,transparent 100%) border-box;animation:req-spin 2.5s linear infinite}
+
+.kind-contact{border:2px solid transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,conic-gradient(from var(--req-angle),transparent 0 70%,var(--accent) 85%,transparent 100%) border-box;animation:req-spin 2.5s linear infinite}

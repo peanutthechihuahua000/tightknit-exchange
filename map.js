@@ -1,6 +1,7 @@
 import { supabase } from './supabaseClient.js';
 import { esc } from './auth.js';
 import { openNeighborProfile, professionsHtml } from './neighbor.js';
+import { dealActionsHtml, wireDealActions } from './deals.js';
 
 const MILES_TO_METERS = 1609.34;
 const DEFAULT_CENTER = [39.8283, -98.5795]; // center of the US, used only if we truly have no location yet
@@ -72,7 +73,6 @@ export function mapViewHtml(){
     <div class="map-wrap">
       <div id="map"></div>
       <div class="map-floating-box">
-        <label class="row small" style="gap:6px"><input type="checkbox" id="showPinToggle"> Show my pin on map</label>
         <div class="row" style="align-items:center;gap:8px;margin-top:6px">
           <span class="small muted" style="white-space:nowrap">Radius: <b id="radiusLabel"></b></span>
           <input type="range" id="radiusSlider" min="5" max="100" step="5" style="flex:1">
@@ -104,16 +104,6 @@ export function mapViewHtml(){
 
 export async function initMap(root, me, onProfileUpdated){
   const mapHint = root.querySelector('#mapHint');
-  const showPinToggle = root.querySelector('#showPinToggle');
-  showPinToggle.checked = !!me.show_pin;
-  showPinToggle.addEventListener('change', async e=>{
-    await supabase.from('profiles').update({show_pin:e.target.checked}).eq('id', me.id);
-    me.show_pin = e.target.checked;
-    if(e.target.checked && (!me.lat || !me.lng)){
-      mapHint.textContent = 'Pin is on, but we need your location first — tap "Use my current location" below, or type your city/ZIP and save it as home.';
-    }
-    onProfileUpdated();
-  });
 
   let radiusMiles = Math.max(5, Math.min(100, Math.round((me.radius_miles || 25)/5)*5));
   const radiusSlider = root.querySelector('#radiusSlider');
@@ -185,7 +175,7 @@ export async function initMap(root, me, onProfileUpdated){
     homeCenter = [lat,lng]; me.lat = lat; me.lng = lng;
     meMarker.setLatLng(homeCenter);
     saveHomeBtn.hidden = true;
-    mapHint.textContent = 'Home location saved.' + (me.show_pin ? ' Your pin now shows here.' : ' Turn on "Show my pin" when you want neighbors to see it.');
+    mapHint.textContent = 'Home location saved.' + (me.show_pin ? ' Your pin now shows here.' : ' Uncheck "Hide pin" in Me when you want neighbors to see it.');
     onProfileUpdated();
     loadNeighbors();
   });
@@ -290,6 +280,8 @@ export async function initMap(root, me, onProfileUpdated){
 
   let pendingRequests = {}; // requester_id -> request id
   let pendingDeliveries = {}; // client_id -> deal
+  let activeDeals = {}; // other_id -> [deals]
+  let myRated = new Set();
   async function loadContactRequests(){
     const {data: reqs} = await supabase.from('contact_requests')
       .select('id,requester_id').eq('target_id', me.id).eq('status','pending');
@@ -300,6 +292,17 @@ export async function initMap(root, me, onProfileUpdated){
       .eq('party_b', me.id).eq('role_b','driver').eq('kind','delivery').eq('status','requested');
     pendingDeliveries = {};
     (dels||[]).forEach(d=>pendingDeliveries[d.party_a]=d);
+    const [{data: myDeals},{data: ratings}] = await Promise.all([
+      supabase.from('deals').select('*').or(`party_a.eq.${me.id},party_b.eq.${me.id}`)
+        .in('status',['requested','active','awaiting_confirmation']),
+      supabase.from('ratings').select('deal_id').eq('rater_id', me.id)
+    ]);
+    myRated = new Set((ratings||[]).map(r=>r.deal_id));
+    activeDeals = {};
+    (myDeals||[]).forEach(d=>{
+      const other = d.party_a===me.id ? d.party_b : d.party_a;
+      (activeDeals[other] = activeDeals[other] || []).push(d);
+    });
   }
   function wireContactRequestCards(){
     root.querySelectorAll('[data-del-accept],[data-del-decline]').forEach(btn=>{
@@ -307,7 +310,9 @@ export async function initMap(root, me, onProfileUpdated){
         e.stopPropagation();
         const id = btn.dataset.delAccept || btn.dataset.delDecline;
         btn.disabled = true;
-        await supabase.from('deals').update({status: btn.dataset.delAccept?'active':'cancelled', delivery_step: btn.dataset.delAccept?'depart_pickup':null}).eq('id', id);
+        const del = Object.values(pendingDeliveries).find(d=>d.id===id);
+        const firstStep = del && del.payment_method!=='card' ? 'depart_buyer' : 'depart_pickup';
+        await supabase.from('deals').update({status: btn.dataset.delAccept?'active':'cancelled', delivery_step: btn.dataset.delAccept?firstStep:null}).eq('id', id);
         await loadContactRequests(); renderList();
       });
     });
@@ -358,7 +363,8 @@ export async function initMap(root, me, onProfileUpdated){
       );
     }
 
-    list = [...list].sort((a,b)=>((pendingDeliveries[b.id]?2:pendingRequests[b.id]?1:0)-(pendingDeliveries[a.id]?2:pendingRequests[a.id]?1:0)));
+    const prio=n=>activeDeals[n.id]?3:(pendingRequests[n.id]?1:0);
+    list = [...list].sort((a,b)=>prio(b)-prio(a));
     list.forEach(n=>{
       if(!n.show_pin || n.lat==null || n.lng==null) return; // in list, no pin
       const [jl, jg] = [n.lat, n.lng]; // already approximate from the server
@@ -388,18 +394,15 @@ export async function initMap(root, me, onProfileUpdated){
       const _prices=(n.professions||[]).flatMap(p=>(p.services||[]).map(sv=>sv.price).filter(v=>v!=null)); const priceLine=_prices.length?`From $${Math.min(..._prices)}`:'';
       const reqId = pendingRequests[n.id];
       const del = pendingDeliveries[n.id];
-      return `<div class="card ${del?'delivery-pending':reqId?'contact-pending':''}" data-neighbor-id="${n.id}" ${reqId?`data-contact-req="${reqId}"`:''} style="cursor:pointer" title="View profile">
+      return `<div class="card ${activeDeals[n.id]?'kind-'+activeDeals[n.id][0].kind:reqId?'kind-contact':''}" data-neighbor-id="${n.id}" ${reqId?`data-contact-req="${reqId}"`:''} style="cursor:pointer" title="View profile">
         <div class="row between">
           <div><b>${esc(n.display_name)}</b>${(n.delivery_driver||profLine||priceLine)?`<div class="small muted">${[profLine, n.delivery_driver?'Delivers':'', priceLine].filter(Boolean).join(' · ')}</div>`:'<div class="small muted">Neighbor</div>'}</div>
           ${n.show_pin?`<span class="small muted">${n.distance.toFixed(1)} mi</span>`:'<span class="small muted">pin hidden</span>'}
         </div>
-        ${del?`<div style="margin-top:8px">
-          <div class="small" style="text-align:center;margin-bottom:6px">🚗 New delivery${[n.neighborhood,n.city].filter(Boolean).length?' · '+esc([n.neighborhood,n.city].filter(Boolean).join(', ')):''}${del.amount_cents?' · $'+(del.amount_cents/100).toFixed(2):''} · pay by ${esc(del.payment_method==='barter'?'trade':del.payment_method)}</div>
-          <div class="row" style="gap:8px">
-            <button class="btn sm" data-del-decline="${del.id}" style="flex:1">Decline</button>
-            <button class="btn sm primary" data-del-accept="${del.id}" style="flex:1">Accept</button>
-          </div>
-        </div>`:''}
+        ${(activeDeals[n.id]||[]).map(d=>`<div data-deal-prompt style="margin-top:8px">
+          <div class="small" style="text-align:center;margin-bottom:6px">${esc(d.title)} · ${esc(d.status.replace(/_/g,' '))}${d.amount_cents?' · $'+(d.amount_cents/100).toFixed(2):''} · pay by ${esc(d.payment_method==='barter'?'trade':d.payment_method)}</div>
+          <div class="row" style="gap:6px;flex-wrap:wrap;justify-content:center">${dealActionsHtml(d, me.id, n.display_name, myRated)}</div>
+        </div>`).join('')}
         ${reqId?`<div style="margin-top:8px">
           <div class="small" style="text-align:center;margin-bottom:6px">Share contact?</div>
           <div class="row" style="gap:8px">
@@ -426,6 +429,9 @@ export async function initMap(root, me, onProfileUpdated){
       });
     });
     wireContactRequestCards();
+    const allActive = Object.values(activeDeals).flat();
+    const nameMap={}; list.forEach(n=>nameMap[n.id]=n.display_name);
+    wireDealActions(root, allActive, me.id, nameMap, async ()=>{ await loadContactRequests(); renderList(); });
   }
 
   root.querySelector('#neighborSearch').addEventListener('input', e=>{ searchTerm = e.target.value; renderList(); });
