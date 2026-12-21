@@ -261,7 +261,7 @@ export async function initMap(root, me, onProfileUpdated){
     // Preferred: server returns approximate (jittered) pins and rounded
     // distances only — exact neighbor coordinates never reach the browser.
     const rpc = await supabase.rpc('neighbor_pins', {
-      my_lat: reqCenter[0], my_lng: reqCenter[1], radius_miles: reqRadius
+      my_lat: reqCenter[0], my_lng: reqCenter[1], p_radius: reqRadius
     });
     if(seq !== loadSeq) return; // a newer load (e.g. current location) superseded this one
     if(rpc.error){ console.warn('neighbor_pins failed', rpc.error.message); mapHint.textContent = 'Neighbor lookup error: ' + rpc.error.message; }
