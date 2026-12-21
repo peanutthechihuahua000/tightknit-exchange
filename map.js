@@ -433,8 +433,10 @@ export async function initMap(root, me, onProfileUpdated){
     });
     root.querySelectorAll('[data-job-ignore],[data-job-reject]').forEach(btn=>btn.onclick=async()=>{
       const id=btn.dataset.jobIgnore||btn.dataset.jobReject;
-      if(btn.dataset.jobReject && !confirm('Are you sure you want to reject?')) return;
-      await supabase.from('job_applications').update({stage:'closed',status:'declined'}).eq('id',id); rerender();
+      const {data,error}=await supabase.from('job_applications').update({stage:'closed',status:'declined'}).eq('id',id).select('id');
+      if(error){ alert(error.message); return; }
+      if(!data||!data.length){ alert('Could not update that application.'); return; }
+      rerender();
     });
     root.querySelectorAll('[data-job-contact]').forEach(btn=>btn.onclick=async()=>{
       const a=find(btn.dataset.jobContact);
@@ -483,7 +485,10 @@ export async function initMap(root, me, onProfileUpdated){
       viewedApps.add(a.id); renderList();
     });
     root.querySelectorAll('[data-job-emp-reject]').forEach(btn=>btn.onclick=async()=>{
-      await supabase.from('job_applications').update({stage:'closed',status:'declined'}).eq('id',btn.dataset.jobEmpReject); rerender();
+      const {data,error}=await supabase.from('job_applications').update({stage:'closed',status:'declined'}).eq('id',btn.dataset.jobEmpReject).select('id');
+      if(error){ alert(error.message); return; }
+      if(!data||!data.length){ alert('Could not update that application.'); return; }
+      rerender();
     });
     root.querySelectorAll('[data-job-emp-accept]').forEach(btn=>btn.onclick=async()=>{
       const a=find(btn.dataset.jobEmpAccept);

@@ -305,9 +305,12 @@ export async function renderActivity(root, myId, onChanged){
   });
   box.querySelectorAll('[data-inbox-job]').forEach(b=>b.onclick=async()=>{
     const act=b.dataset.inboxJob, id=b.dataset.id;
-    if(act==='proceed') await supabase.from('job_applications').update({stage:'proceed'}).eq('id',id);
-    else if(act==='ignore'||act==='reject') await supabase.from('job_applications').update({stage:'closed',status:'declined'}).eq('id',id);
-    else if(act==='accept') await supabase.from('job_applications').update({stage:b.dataset.stage==='hire_sent'?'hired':'interview_accepted'}).eq('id',id);
+    const patch = act==='proceed' ? {stage:'proceed'}
+      : (act==='ignore'||act==='reject') ? {stage:'closed',status:'declined'}
+      : {stage:b.dataset.stage==='hire_sent'?'hired':'interview_accepted'};
+    const {data,error}=await supabase.from('job_applications').update(patch).eq('id',id).select('id');
+    if(error){ alert(error.message); return; }
+    if(!data||!data.length){ alert('Could not update that application.'); return; }
     rerender();
   });
 }

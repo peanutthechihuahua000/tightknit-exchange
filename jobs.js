@@ -95,8 +95,11 @@ export async function renderJobs(root, myId, canModerate=false){
     renderJobs(root, myId, canModerate);
   }));
   root.querySelectorAll('[data-act=job-delete]').forEach(b=>b.addEventListener('click', async ()=>{
-    if(!confirm('Delete this job post?')) return;
-    await supabase.from('jobs').delete().eq('id', b.dataset.id);
+    if(b.dataset.armed!=='1'){ b.dataset.armed='1'; b.textContent='Tap again to delete'; setTimeout(()=>{ b.dataset.armed=''; b.textContent='Delete'; },4000); return; }
+    b.disabled=true; b.textContent='Deleting…';
+    const {data, error} = await supabase.from('jobs').delete().eq('id', b.dataset.id).select('id');
+    if(error){ alert(error.message); b.disabled=false; b.dataset.armed=''; b.textContent='Delete'; return; }
+    if(!data || !data.length){ alert('Could not delete that job post.'); b.disabled=false; b.dataset.armed=''; b.textContent='Delete'; return; }
     renderJobs(root, myId, canModerate);
   }));
   root.querySelectorAll('[data-act=job-apply]').forEach(b=>b.addEventListener('click', async ()=>{

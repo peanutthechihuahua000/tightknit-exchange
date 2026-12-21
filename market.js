@@ -185,8 +185,11 @@ export async function wireListingActions(root, onChanged, myId){
     onChanged();
   }));
   root.querySelectorAll('[data-act=delete-listing]').forEach(b=>b.addEventListener('click', async ()=>{
-    if(!confirm('Delete this listing?')) return;
-    await supabase.from('listings').delete().eq('id', b.dataset.id);
+    if(b.dataset.armed!=='1'){ b.dataset.armed='1'; b.textContent='Tap again to delete'; setTimeout(()=>{ b.dataset.armed=''; b.textContent='Delete'; },4000); return; }
+    b.disabled=true; b.textContent='Deleting…';
+    const {data, error} = await supabase.from('listings').delete().eq('id', b.dataset.id).select('id');
+    if(error){ alert(error.message); b.disabled=false; b.dataset.armed=''; b.textContent='Delete'; return; }
+    if(!data || !data.length){ alert('Could not delete that listing.'); b.disabled=false; b.dataset.armed=''; b.textContent='Delete'; return; }
     onChanged();
   }));
   root.querySelectorAll('[data-act=highlight-listing]').forEach(b=>b.addEventListener('click', async ()=>{
