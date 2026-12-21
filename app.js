@@ -163,7 +163,7 @@ function missionCardHtml(){
     </button>
     ${missionOpen ? `<div class="small muted" style="margin-top:8px">
       <p>We believe strong communities are built by neighbors, not giant corporations. Our mission is to turn every neighborhood into a self-reliant, connected community where people trade with one another, back local small businesses, and keep each other safe. This platform is completely free to use.</p>
-      <p>If you'd like to help keep it running, there are three voluntary ways to help. Never required:</p>
+      <p>If you'd like to help keep it running, there are three voluntary ways to help:</p>
       <div class="help-btns">
         <button class="btn sm primary" data-act="help-watch-ad">📺 Watch an ad</button>
         <button class="btn sm primary" data-act="help-share">🤝 Share with a friend</button>

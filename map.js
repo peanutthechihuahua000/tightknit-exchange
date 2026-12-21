@@ -82,9 +82,9 @@ export function mapViewHtml(){
     <div class="card stack" style="margin-top:10px;gap:8px">
       <b>Browse location</b>
       <div class="row" style="gap:8px;flex-wrap:wrap">
-        <button class="btn sm" id="useCurrentBtn" type="button">📍 Use my current location</button>
+        <button class="btn sm" id="useCurrentBtn" type="button">📍 My Location</button>
         <button class="btn sm" id="useHomeBtn" type="button">🏠 Home</button>
-        <button class="btn sm" id="saveHomeBtn" type="button" hidden>Save this as my home location</button>
+        <button class="btn sm" id="saveHomeBtn" type="button" hidden>Set Home</button>
       </div>
       <div class="row" style="gap:8px">
         <input id="typedLocation" placeholder="City, ZIP, or address" style="flex:1">
@@ -162,7 +162,7 @@ export async function initMap(root, me, onProfileUpdated){
     if(!navigator.geolocation){ mapHint.textContent = 'This browser does not support location.'; return; }
     mapHint.textContent = 'Finding your current location…';
     navigator.geolocation.getCurrentPosition(pos=>{
-      setBrowseCenter(pos.coords.latitude, pos.coords.longitude, 'Showing neighbors near where you are now. Tap "Save this as my home location" if this is home.');
+      setBrowseCenter(pos.coords.latitude, pos.coords.longitude, 'Showing neighbors near where you are now. Tap "Set Home" if this is home.');
     }, ()=>{ mapHint.textContent = 'Could not get your location — check location permission, or type a city/ZIP below.'; });
   });
   async function goTypedLocation(){
