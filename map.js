@@ -1,6 +1,6 @@
 import { supabase } from './supabaseClient.js';
 import { esc } from './auth.js';
-import { openNeighborProfile } from './neighbor.js';
+import { openNeighborProfile, professionsHtml } from './neighbor.js';
 
 const MILES_TO_METERS = 1609.34;
 const DEFAULT_CENTER = [39.8283, -98.5795]; // center of the US, used only if we truly have no location yet
@@ -292,9 +292,11 @@ export async function initMap(root, me, onProfileUpdated){
     let list = allNeighbors;
     if(priceMin!=null || priceMax!=null){
       list = list.filter(n=>{
-        if(n.price_from==null) return false;
-        if(priceMin!=null && n.price_from < priceMin) return false;
-        if(priceMax!=null && n.price_from > priceMax) return false;
+        const prices=(n.professions||[]).flatMap(p=>(p.services||[]).map(sv=>sv.price).filter(v=>v!=null));
+        if(!prices.length) return false;
+        const lo=Math.min(...prices);
+        if(priceMin!=null && lo < priceMin) return false;
+        if(priceMax!=null && lo > priceMax) return false;
         return true;
       });
     }
@@ -317,9 +319,7 @@ export async function initMap(root, me, onProfileUpdated){
           ${n.avatar_url?`<img src="${esc(n.avatar_url)}" style="width:40px;height:40px;border-radius:50%;object-fit:cover">`:''}
           <div><b>${esc(n.display_name)}</b>${place?`<div style="font-size:.8em;opacity:.75">${esc(place)}</div>`:''}</div>
         </div>
-        ${profLine?`<div style="margin-top:6px">🛠 ${profLine}</div>`:'<div style="margin-top:6px;opacity:.75">Neighbor</div>'}
-        ${n.price_from!=null?`<div>Starting at $${esc(String(n.price_from))}</div>`:''}
-        ${n.delivery_driver?'<div>🚗 Delivers for neighbors</div>':''}
+        ${profLine?professionsHtml(n.professions):'<div style="margin-top:6px;opacity:.75">Neighbor</div>'}        ${n.delivery_driver?'<div>🚗 Delivers for neighbors</div>':''}
         ${n.about?`<div style="margin-top:6px;font-size:.9em">${esc(n.about)}</div>`:''}
         <div style="margin-top:6px;font-size:.85em;opacity:.75">≈ ${n.distance.toFixed(1)} mi away</div>
       </div>`;
@@ -334,7 +334,7 @@ export async function initMap(root, me, onProfileUpdated){
     root.querySelector('#neighborCount').textContent = `${list.length} neighbor${list.length===1?'':'s'} · within ${radiusMiles} mi`;
     root.querySelector('#neighborList').innerHTML = list.length ? list.map(n=>{
       const profLine = (n.professions||[]).map(p=>esc(p.profession)).join(', ');
-      const priceLine = n.price_from!=null ? `Starting at $${n.price_from}` : '';
+      const _prices=(n.professions||[]).flatMap(p=>(p.services||[]).map(sv=>sv.price).filter(v=>v!=null)); const priceLine=_prices.length?`From $${Math.min(..._prices)}`:'';
       return `<div class="card row between" data-neighbor-id="${n.id}" style="cursor:pointer" title="View profile">
         <div><b>${esc(n.display_name)}</b>${(n.delivery_driver||profLine||priceLine)?`<div class="small muted">${[profLine, n.delivery_driver?'Delivers':'', priceLine].filter(Boolean).join(' · ')}</div>`:'<div class="small muted">Neighbor</div>'}</div>
         ${n.show_pin?`<span class="small muted">${n.distance.toFixed(1)} mi</span>`:'<span class="small muted">pin hidden</span>'}

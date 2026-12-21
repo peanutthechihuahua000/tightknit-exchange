@@ -30,9 +30,12 @@ export function profileEditHtml(p){
     <label class="f">About me<textarea name="about" maxlength="400">${esc(p.about||'')}</textarea></label>
     <label class="f">Phone<input name="phone" value="${esc(p.phone||'')}"></label>
     <label class="f">Contact email<input name="contact_email" type="email" value="${esc(p.contact_email||'')}"></label>
-    <label class="f">Street address <span class="small muted">(private — only used if you share it for an agreed meetup)</span><input name="address" maxlength="160" value="${esc(p.address||'')}"></label>
-    <label class="f">Professions or services you offer <span class="muted small">(comma-separated — e.g. "Plumbing, Tutoring". Leave blank if you're just here as a neighbor)</span><input name="professions" maxlength="200" value="${esc((p.professions||[]).map(x=>x.profession).join(', '))}"></label>
-    <label class="f">Starting price for your services <span class="muted small">($, optional — lets neighbors filter the map by price)</span><input name="price_from" type="number" min="0" step="1" placeholder="e.g. 20" value="${p.price_from!=null?esc(String(p.price_from)):''}"></label>
+    <label class="f">Street address <span class="small muted">(private — shared only if you choose)</span><input name="address" maxlength="160" value="${esc(p.address||'')}"></label>
+    <div class="stack" style="gap:8px">
+      <b>Professions</b>
+      <div id="professionsEditor" class="stack" style="gap:10px" data-initial="${esc(JSON.stringify(p.professions||[]))}"></div>
+      <button class="btn sm" type="button" id="addProfessionBtn">+ Add profession</button>
+    </div>
     <label class="row small"><input type="checkbox" name="delivery_driver" ${p.delivery_driver?'checked':''}> I want to deliver for neighbors</label>
     <label class="row small"><input type="checkbox" id="showPin" ${p.show_pin?'checked':''}> Show my pin on the map <span class="muted">(your exact address is never shown — only an approximate pin)</span></label>
     <div class="err"></div>
@@ -49,6 +52,80 @@ async function uploadAvatar(userId, file){
   if(error) throw error;
   const {data} = supabase.storage.from('avatars').getPublicUrl(path);
   return data.publicUrl;
+}
+
+
+// Professions editor: up to 10 professions, each with up to 15
+// licenses/certifications and up to 50 services.
+function professionBlock(prof={}){
+  const creds=(prof.credentials||[]).map(c=>`<div class="row" style="gap:6px"><input data-cred maxlength="80" placeholder="License / certification" value="${esc(c.name||c||'')}" style="flex:1"><button class="btn sm danger" type="button" data-remove>✕</button></div>`).join('');
+  const svcs=(prof.services||[]).map(sv=>serviceBlock(sv)).join('');
+  return `<div class="card stack" data-profession style="gap:8px">
+    <div class="row" style="gap:6px"><input data-prof-name maxlength="60" placeholder="Profession" value="${esc(prof.profession||'')}" style="flex:1"><button class="btn sm danger" type="button" data-remove-prof>✕</button></div>
+    <b class="small">Licenses / certifications</b>
+    <div class="stack" data-creds style="gap:6px">${creds}</div>
+    <button class="btn sm" type="button" data-add-cred>+ Add license/certification</button>
+    <b class="small">Services</b>
+    <div class="stack" data-services style="gap:8px">${svcs}</div>
+    <button class="btn sm" type="button" data-add-service>+ Add service</button>
+  </div>`;
+}
+function serviceBlock(sv={}){
+  return `<div class="card stack" data-service style="gap:6px">
+    <div class="row" style="gap:6px"><input data-sv-name maxlength="80" placeholder="Service name" value="${esc(sv.name||'')}" style="flex:1"><button class="btn sm danger" type="button" data-remove>✕</button></div>
+    <div class="row" style="gap:6px">
+      <input data-sv-price type="number" min="0" step="0.01" placeholder="Price $" value="${sv.price!=null?esc(String(sv.price)):''}" style="flex:1">
+      <input data-sv-price-max type="number" min="0" step="0.01" placeholder="Up to $ (range)" value="${sv.price_max!=null?esc(String(sv.price_max)):''}" style="flex:1">
+    </div>
+    <textarea data-sv-desc maxlength="300" placeholder="Description">${esc(sv.description||'')}</textarea>
+    <div class="row small" style="gap:12px;flex-wrap:wrap">
+      <label class="row"><input type="checkbox" data-sv-negotiable ${sv.negotiable?'checked':''}> Negotiable</label>
+      <label class="row"><input type="checkbox" data-sv-cash ${sv.cash?'checked':''}> Accept cash</label>
+      <label class="row"><input type="checkbox" data-sv-barter ${sv.barter?'checked':''}> Accept barter</label>
+    </div>
+  </div>`;
+}
+function wireProfessionsEditor(root){
+  const box=root.querySelector('#professionsEditor'); if(!box) return;
+  let initial=[]; try{ initial=JSON.parse(box.dataset.initial||'[]'); }catch(e){}
+  box.innerHTML=initial.map(professionBlock).join('');
+  const addBtn=root.querySelector('#addProfessionBtn');
+  const refresh=()=>{ addBtn.disabled=box.querySelectorAll('[data-profession]').length>=10; };
+  addBtn.onclick=()=>{ if(box.querySelectorAll('[data-profession]').length<10){ box.insertAdjacentHTML('beforeend',professionBlock()); refresh(); } };
+  box.addEventListener('click',e=>{
+    const prof=e.target.closest('[data-profession]');
+    if(e.target.closest('[data-remove-prof]')){ prof.remove(); refresh(); return; }
+    if(e.target.closest('[data-remove]')){ e.target.closest('.row, [data-service]').remove(); return; }
+    if(e.target.closest('[data-add-cred]')){
+      const c=prof.querySelector('[data-creds]');
+      if(c.querySelectorAll('[data-cred]').length<15) c.insertAdjacentHTML('beforeend',`<div class="row" style="gap:6px"><input data-cred maxlength="80" placeholder="License / certification" style="flex:1"><button class="btn sm danger" type="button" data-remove>✕</button></div>`);
+      return;
+    }
+    if(e.target.closest('[data-add-service]')){
+      const c=prof.querySelector('[data-services]');
+      if(c.querySelectorAll('[data-service]').length<50) c.insertAdjacentHTML('beforeend',serviceBlock());
+    }
+  });
+  refresh();
+}
+function collectProfessions(root){
+  return [...root.querySelectorAll('[data-profession]')].slice(0,10).map(prof=>({
+    profession:prof.querySelector('[data-prof-name]').value.trim(),
+    credentials:[...prof.querySelectorAll('[data-cred]')].slice(0,15).map(i=>({name:i.value.trim()})).filter(c=>c.name),
+    services:[...prof.querySelectorAll('[data-service]')].slice(0,50).map(sv=>{
+      const price=parseFloat(sv.querySelector('[data-sv-price]').value);
+      const priceMax=parseFloat(sv.querySelector('[data-sv-price-max]').value);
+      return {
+        name:sv.querySelector('[data-sv-name]').value.trim(),
+        price:isNaN(price)?null:price,
+        price_max:isNaN(priceMax)?null:priceMax,
+        description:sv.querySelector('[data-sv-desc]').value.trim(),
+        negotiable:sv.querySelector('[data-sv-negotiable]').checked,
+        cash:sv.querySelector('[data-sv-cash]').checked,
+        barter:sv.querySelector('[data-sv-barter]').checked
+      };
+    }).filter(sv=>sv.name)
+  })).filter(p=>p.profession);
 }
 
 export function wireSetupForm(root, userId, onSaved){
@@ -72,6 +149,7 @@ export function wireSetupForm(root, userId, onSaved){
 }
 
 export function wireProfileEdit(root, userId, onSaved, onSignOut){
+  wireProfessionsEditor(root);
   const form = root.querySelector('form[data-form=profile-edit]');
   // Avatar cropper: drag to position, slider to zoom, exports a square.
   let croppedAvatar = null;
@@ -136,14 +214,14 @@ export function wireProfileEdit(root, userId, onSaved, onSignOut){
     errBox.textContent='';
     const d = Object.fromEntries(new FormData(form).entries());
     try{
-      const blocked = checkFields([d.display_name, d.username, d.about, d.professions]);
+      const professions = collectProfessions(root);
+      const blocked = checkFields([d.display_name, d.username, d.about, JSON.stringify(professions)]);
       if(blocked) throw new Error(blocked);
       const patch = {
         display_name:(d.display_name||'').trim(), username:(d.username||'').trim(),
         about:(d.about||'').trim(), phone:(d.phone||'').trim(), contact_email:(d.contact_email||'').trim(),
         address:(d.address||'').trim(),
-        professions:(d.professions||'').split(',').map(s=>s.trim()).filter(Boolean).map(profession=>({profession})),
-        price_from: (d.price_from===''||d.price_from==null) ? null : Number(d.price_from),
+        professions, price_from: null,
         delivery_driver: !!d.delivery_driver,
         show_pin: !!root.querySelector('#showPin').checked
       };

@@ -11,11 +11,11 @@ import { esc } from './auth.js';
 // employer/employee, driver/client). Nobody has to use this — people can
 // always just contact each other off Tightknit Exchange and skip it.
 
-export async function createDeal({myId, otherId, myRole, otherRole, kind, title, paymentMethod='card', amountCents=null}){
+export async function createDeal({myId, otherId, myRole, otherRole, kind, title, paymentMethod='card', amountCents=null, tradeOffer=null}){
   const {data, error} = await supabase.from('deals').insert({
     party_a: myId, party_b: otherId, role_a: myRole, role_b: otherRole,
     kind, title, status: 'requested',
-    payment_method: paymentMethod, amount_cents: amountCents
+    payment_method: paymentMethod, amount_cents: amountCents, trade_offer: tradeOffer
   }).select().single();
   if(error) throw error;
   return data;
@@ -34,7 +34,7 @@ export function wireDealButtons(root, myId, onDone){
       await createDeal({
         myId, otherId: b.dataset.other, myRole: b.dataset.myrole,
         otherRole: b.dataset.otherrole, kind: b.dataset.kind, title: b.dataset.title,
-        paymentMethod: choice.method, amountCents: choice.amountCents
+        paymentMethod: choice.method, amountCents: choice.amountCents, tradeOffer: choice.tradeOffer
       });
       b.textContent = 'Requested ✓ — see Me tab';
       if(onDone) onDone();
@@ -147,7 +147,7 @@ export async function renderMyDeals(root, myId, onChanged){
     }
     return `<div class="card stack" style="gap:4px">
       <div class="row between"><b>${esc(d.title)}</b><span class="pill">${esc(d.status.replace(/_/g,' '))}</span></div>
-      <div class="small muted">With ${esc(names[otherId]||'a neighbor')} · you are the ${roleName(myRole).toLowerCase()}${d.payment_method?` · pay by ${esc(d.payment_method)}`:''}${d.amount_cents?` · $${(d.amount_cents/100).toFixed(2)}`:''}${d.paid?' · PAID ✓':''}</div>
+      <div class="small muted">With ${esc(names[otherId]||'a neighbor')} · you are the ${roleName(myRole).toLowerCase()}${d.payment_method?` · pay by ${esc(d.payment_method)}`:''}${d.amount_cents?` · $${(d.amount_cents/100).toFixed(2)}`:''}${d.paid?' · PAID ✓':''}</div>${d.trade_offer?`<div class="small">🤝 Trade offer: ${esc(d.trade_offer)}</div>`:''}
       ${actions?`<div class="row" style="gap:6px;flex-wrap:wrap">${actions}</div>`:''}
     </div>`;
   }).join('');
@@ -190,6 +190,7 @@ export function choosePayment(title){
         <label class="row"><input type="radio" name="paymethod" value="cash"> 💵 Cash</label>
         <label class="row"><input type="radio" name="paymethod" value="barter"> 🤝 Barter</label>
       </div>
+      <label class="f" data-trade-wrap hidden>What are you offering in trade?<textarea data-trade maxlength="400" placeholder="Describe the item(s) you want to trade"></textarea></label>
       <div class="small muted" data-fee></div>
       <button class="btn primary" data-go>Send request</button>
       <button class="btn" data-cancel>Cancel</button>
@@ -204,6 +205,7 @@ export function choosePayment(title){
         const fee = amt*0.029 + 0.30 + amt*0.02;
         feeEl.textContent = `Card total: $${(amt+fee).toFixed(2)} (includes $${fee.toFixed(2)} card + Tightknit fee). Seller receives $${amt.toFixed(2)}.`;
       } else feeEl.textContent = '';
+      overlay.querySelector('[data-trade-wrap]').hidden = method!=='barter';
     };
     amountEl.addEventListener('input', updateFee);
     overlay.querySelectorAll('input[name=paymethod]').forEach(r=>r.addEventListener('change', updateFee));
@@ -212,10 +214,13 @@ export function choosePayment(title){
       const amt = parseFloat(amountEl.value);
       const method = overlay.querySelector('input[name=paymethod]:checked')?.value || 'card';
       if(method==='card' && !(amt>0)){ feeEl.textContent = 'Enter the agreed amount for card payment.'; amountEl.focus(); return; }
+      const trade = overlay.querySelector('[data-trade]').value.trim();
+      if(method==='barter' && !trade){ feeEl.textContent = 'Describe what you are offering in trade.'; overlay.querySelector('[data-trade]').focus(); return; }
       overlay.remove();
       resolve({
         method,
-        amountCents: amt>0 ? Math.round(amt*100) : null
+        amountCents: amt>0 ? Math.round(amt*100) : null,
+        tradeOffer: method==='barter' ? trade : null
       });
     });
   });
