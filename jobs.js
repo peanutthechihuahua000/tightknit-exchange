@@ -90,7 +90,9 @@ export async function renderJobs(root, myId, canModerate=false){
     renderJobs(root, myId, canModerate);
   }));
   root.querySelectorAll('[data-act=job-apply]').forEach(b=>b.addEventListener('click', async ()=>{
-    const {error} = await supabase.from('job_applications').insert({job_id:b.dataset.id, applicant_id:myId, status:'pending'});
+    const app = await applicationForm(myId);
+    if(!app) return;
+    const {error} = await supabase.from('job_applications').insert({job_id:b.dataset.id, applicant_id:myId, status:'pending', stage:'applied', ...app});
     if(error){ alert(error.message); return; }
     renderJobs(root, myId, canModerate);
   }));
@@ -98,6 +100,38 @@ export async function renderJobs(root, myId, canModerate=false){
     await supabase.from('job_applications').update({status:'withdrawn'}).eq('id', b.dataset.appid);
     renderJobs(root, myId, canModerate);
   }));
+}
+
+
+function applicationForm(myId){
+  return new Promise(resolve=>{
+    const overlay=document.createElement('div'); overlay.className='ad-gate-overlay';
+    overlay.innerHTML=`<div class="ad-gate-card" style="text-align:left;max-height:88vh;overflow:auto">
+      <h2 style="margin-top:0">Apply</h2>
+      <label class="f">About you / experience<textarea data-app-message maxlength="800" placeholder="Tell the employer about yourself"></textarea></label>
+      <label class="f">Resume<input data-app-resume type="file" accept=".pdf,.doc,.docx,image/*"></label>
+      <div class="err" data-app-err></div>
+      <button class="btn primary" data-app-send>Send application</button>
+      <button class="btn" data-app-cancel>Cancel</button>
+    </div>`;
+    document.body.appendChild(overlay);
+    overlay.querySelector('[data-app-cancel]').onclick=()=>{ overlay.remove(); resolve(null); };
+    overlay.querySelector('[data-app-send]').onclick=async e=>{
+      e.target.disabled=true; e.target.textContent='Sending…';
+      let resume_url=null;
+      const file=overlay.querySelector('[data-app-resume]').files[0];
+      try{
+        if(file){
+          const path=`${myId}/resume-${Date.now()}-${file.name.replace(/[^A-Za-z0-9._-]/g,'_')}`;
+          const {error}=await supabase.storage.from('listing-photos').upload(path,file);
+          if(error) throw error;
+          resume_url=supabase.storage.from('listing-photos').getPublicUrl(path).data.publicUrl;
+        }
+      }catch(err){ overlay.querySelector('[data-app-err]').textContent=err.message; e.target.disabled=false; e.target.textContent='Send application'; return; }
+      overlay.remove();
+      resolve({message:overlay.querySelector('[data-app-message]').value.trim(), resume_url});
+    };
+  });
 }
 
 async function renderApplicants(box, jobId){

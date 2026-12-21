@@ -1,7 +1,7 @@
 import { supabase } from './supabaseClient.js';
 import { esc } from './auth.js';
 import { getContacts } from './contacts.js';
-import { wireDealButtons } from './deals.js';
+import { wireDealButtons, choosePayment, createDeal } from './deals.js';
 
 export function professionsHtml(professions){
   return (professions||[]).map(p=>`
@@ -61,6 +61,33 @@ export function ratingsSummaryHtml(byRole){
 
 // Full neighbor profile sheet: contact (when the database releases it),
 // services, per-role ratings, public activity, and rate-them controls.
+
+function servicePicker(n, services){
+  return new Promise(resolve=>{
+    const overlay=document.createElement('div'); overlay.className='ad-gate-overlay';
+    overlay.innerHTML=`<div class="ad-gate-card" style="text-align:left;max-height:88vh;overflow:auto">
+      <h2 style="margin-top:0">Request service</h2>
+      <div class="stack" style="gap:6px">
+        ${services.length?services.map((sv,i)=>`<label class="row" style="gap:8px"><input type="checkbox" data-svc="${i}"><span><b>${esc(sv.name)}</b> <span class="small muted">${esc(sv.profession)} · ${sv.price!=null?('$'+sv.price+(sv.price_max!=null?'–$'+sv.price_max:'')):'-'}</span></span></label>`).join('')
+        :'<p class="small muted">No services listed yet — write in what you need below.</p>'}
+      </div>
+      <label class="f" style="margin-top:10px">Anything else?<textarea data-svc-writein maxlength="300" placeholder="Write in what you need"></textarea></label>
+      <div class="err" data-svc-err></div>
+      <button class="btn primary" data-svc-continue>Continue</button>
+      <button class="btn" data-svc-cancel>Cancel</button>
+    </div>`;
+    document.body.appendChild(overlay);
+    overlay.querySelector('[data-svc-cancel]').onclick=()=>{ overlay.remove(); resolve(null); };
+    overlay.querySelector('[data-svc-continue]').onclick=()=>{
+      const picked=[...overlay.querySelectorAll('[data-svc]:checked')].map(c=>services[Number(c.dataset.svc)].name);
+      const writein=overlay.querySelector('[data-svc-writein]').value.trim();
+      if(writein) picked.push(writein);
+      if(!picked.length){ overlay.querySelector('[data-svc-err]').textContent='Check a service or write in what you need.'; return; }
+      overlay.remove(); resolve(picked);
+    };
+  });
+}
+
 export async function openNeighborProfile(n, myId){
   const overlay = document.createElement('div');
   overlay.className = 'ad-gate-overlay';
@@ -82,13 +109,27 @@ export async function openNeighborProfile(n, myId){
     <h3 style="margin:10px 0 4px">Public activity</h3>
     <div data-activity class="stack" style="gap:4px">Loading…</div>
     ${n.id!==myId?`<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:10px">
-      ${(n.professions||[]).length?`<button class="btn sm primary" data-deal data-other="${n.id}" data-myrole="client" data-otherrole="provider" data-kind="service" data-title="Service from ${esc(n.display_name)}">Hire / request service</button>`:''}
+      ${(n.professions||[]).length?`<button class="btn sm primary" data-service-request>Request service</button>`:''}
       ${n.delivery_driver?`<button class="btn sm primary" data-deal data-other="${n.id}" data-myrole="client" data-otherrole="driver" data-kind="delivery" data-title="Delivery by ${esc(n.display_name)}">Request delivery</button>`:''}
     </div>`:''}
   </div>`;
   document.body.appendChild(overlay);
   overlay.querySelector('[data-close]').addEventListener('click', ()=>overlay.remove());
   overlay.addEventListener('click', e=>{ if(e.target===overlay) overlay.remove(); });
+  const svcBtn = overlay.querySelector('[data-service-request]');
+  if(svcBtn) svcBtn.onclick = async ()=>{
+    const services = (n.professions||[]).flatMap(p=>(p.services||[]).map(sv=>({profession:p.profession,...sv})));
+    const picked = await servicePicker(n, services);
+    if(!picked) return;
+    const choice = await choosePayment(`Service from ${n.display_name}`, 'service');
+    if(!choice) return;
+    try{
+      await createDeal({myId, otherId:n.id, myRole:'client', otherRole:'provider', kind:'service',
+        title:`Service from ${n.display_name}: ${picked.join(', ')}`,
+        paymentMethod:choice.method, amountCents:choice.amountCents, tradeOffer:choice.tradeOffer});
+      svcBtn.textContent='Requested ✓ — see neighbors list'; svcBtn.disabled=true;
+    }catch(err){ alert(err.message); }
+  };
 
   const [contacts, byRole, listings, posts, jobs] = await Promise.all([
     getContacts([n.id]),

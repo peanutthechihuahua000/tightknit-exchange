@@ -282,6 +282,8 @@ export async function initMap(root, me, onProfileUpdated){
   let pendingDeliveries = {}; // client_id -> deal
   let activeDeals = {}; // other_id -> [deals]
   let myRated = new Set();
+  let jobPrompts = {}; // other_id -> [apps]
+  const viewedApps = new Set();
   async function loadContactRequests(){
     const {data: reqs} = await supabase.from('contact_requests')
       .select('id,requester_id').eq('target_id', me.id).eq('status','pending');
@@ -302,6 +304,16 @@ export async function initMap(root, me, onProfileUpdated){
     (myDeals||[]).forEach(d=>{
       const other = d.party_a===me.id ? d.party_b : d.party_a;
       (activeDeals[other] = activeDeals[other] || []).push(d);
+    });
+    const {data: apps} = await supabase.from('job_applications')
+      .select('*, jobs!inner(id,title,owner_id)')
+      .in('stage',['applied','proceed','interview_sent','hire_sent']);
+    jobPrompts = {};
+    (apps||[]).forEach(a=>{
+      const employer = a.jobs.owner_id;
+      if(employer!==me.id && a.applicant_id!==me.id) return;
+      const other = employer===me.id ? a.applicant_id : employer;
+      (jobPrompts[other] = jobPrompts[other] || []).push(a);
     });
   }
   function wireContactRequestCards(){
@@ -340,6 +352,146 @@ export async function initMap(root, me, onProfileUpdated){
     });
   }
 
+
+  function jobPromptHtml(a, n){
+    const employer = a.jobs.owner_id===me.id;
+    const viewed = viewedApps.has(a.id);
+    let btns='';
+    if(employer && a.stage==='applied'){
+      btns = `<button class="btn sm" data-job-info="${a.id}">Info</button>` +
+        (viewed?` <button class="btn sm primary" data-job-proceed="${a.id}">Proceed</button> <button class="btn sm" data-job-ignore="${a.id}">Ignore</button>`:'');
+    } else if(employer && a.stage==='proceed'){
+      btns = `<button class="btn sm" data-job-contact="${a.id}">Contact</button> <button class="btn sm primary" data-job-interview="${a.id}">Interview</button> <button class="btn sm" data-job-reject="${a.id}">Reject</button> <button class="btn sm" data-job-hire="${a.id}" style="background:#22c55e;color:#fff">Hire</button>`;
+    } else if(!employer && (a.stage==='interview_sent' || a.stage==='hire_sent')){
+      btns = `<button class="btn sm" data-job-view="${a.id}">View</button>` +
+        (viewed?` <button class="btn sm" data-job-emp-reject="${a.id}">Reject</button> <button class="btn sm primary" data-job-emp-accept="${a.id}">Accept</button>`:'');
+    }
+    return `<div data-job-prompt style="margin-top:8px">
+      <div class="small" style="text-align:center;margin-bottom:6px">💼 ${esc(a.jobs.title)} · ${employer?'applied':'application update'}</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap;justify-content:center">${btns}</div>
+    </div>`;
+  }
+  function infoOverlay(title, bodyHtml){
+    const overlay=document.createElement('div'); overlay.className='ad-gate-overlay';
+    overlay.innerHTML=`<div class="ad-gate-card" style="text-align:left;max-height:88vh;overflow:auto">
+      <h2 style="margin-top:0">${esc(title)}</h2>${bodyHtml}
+      <button class="btn primary" data-close style="margin-top:10px">Close</button></div>`;
+    document.body.appendChild(overlay);
+    overlay.querySelector('[data-close]').onclick=()=>overlay.remove();
+    overlay.addEventListener('click',e=>{ if(e.target===overlay) overlay.remove(); });
+  }
+  function detailsForm(title, fields, submitLabel){
+    return new Promise(resolve=>{
+      const overlay=document.createElement('div'); overlay.className='ad-gate-overlay';
+      overlay.innerHTML=`<div class="ad-gate-card" style="text-align:left;max-height:88vh;overflow:auto">
+        <h2 style="margin-top:0">${esc(title)}</h2>
+        ${fields.map(f=>f.type==='checkbox'
+          ? `<label class="row small"><input type="checkbox" data-f="${f.name}" ${f.checked?'checked':''}> ${esc(f.label)}</label>`
+          : `<label class="f">${esc(f.label)}<input data-f="${f.name}" type="${f.type||'text'}" value="${esc(f.value||'')}"></label>`).join('')}
+        <button class="btn primary" data-send>${esc(submitLabel)}</button>
+        <button class="btn" data-cancel>Cancel</button></div>`;
+      document.body.appendChild(overlay);
+      const sync=()=>{
+        fields.forEach(f=>{
+          if(f.sameAs){
+            const cb=overlay.querySelector(`[data-f="${f.name}"]`);
+            const input=overlay.querySelector(`[data-f="${f.target}"]`);
+            if(cb.checked) input.value=f.sameAs;
+          }
+        });
+      };
+      overlay.querySelectorAll('input[type=checkbox]').forEach(c=>c.onchange=sync); sync();
+      overlay.querySelector('[data-cancel]').onclick=()=>{ overlay.remove(); resolve(null); };
+      overlay.querySelector('[data-send]').onclick=()=>{
+        const out={};
+        fields.forEach(f=>{
+          const el=overlay.querySelector(`[data-f="${f.name}"]`);
+          out[f.name]=f.type==='checkbox'?el.checked:el.value.trim();
+        });
+        overlay.remove(); resolve(out);
+      };
+    });
+  }
+  function wireJobPrompts(){
+    const allApps=Object.values(jobPrompts).flat();
+    const find=id=>allApps.find(a=>a.id===id);
+    const rerender=async()=>{ await loadContactRequests(); renderList(); };
+    root.querySelectorAll('[data-job-prompt] button').forEach(btn=>btn.addEventListener('click',e=>e.stopPropagation()));
+    root.querySelectorAll('[data-job-info]').forEach(btn=>btn.onclick=async()=>{
+      const a=find(btn.dataset.jobInfo);
+      const {data:contact}=await supabase.rpc('applicant_contact',{p_app:a.id});
+      const c=(contact&&contact[0])||{};
+      infoOverlay('Applicant info',`
+        ${a.message?`<p>${esc(a.message)}</p>`:'<p class="muted">No message included.</p>'}
+        ${a.resume_url?`<p><a href="${esc(a.resume_url)}" target="_blank">📄 Resume</a></p>`:''}
+        ${c.phone?`<div>📞 ${esc(c.phone)}</div>`:''}
+        ${c.contact_email?`<div>✉️ ${esc(c.contact_email)}</div>`:''}`);
+      viewedApps.add(a.id); renderList();
+    });
+    root.querySelectorAll('[data-job-proceed]').forEach(btn=>btn.onclick=async()=>{
+      await supabase.from('job_applications').update({stage:'proceed'}).eq('id',btn.dataset.jobProceed); rerender();
+    });
+    root.querySelectorAll('[data-job-ignore],[data-job-reject]').forEach(btn=>btn.onclick=async()=>{
+      const id=btn.dataset.jobIgnore||btn.dataset.jobReject;
+      if(btn.dataset.jobReject && !confirm('Are you sure you want to reject?')) return;
+      await supabase.from('job_applications').update({stage:'closed',status:'declined'}).eq('id',id); rerender();
+    });
+    root.querySelectorAll('[data-job-contact]').forEach(btn=>btn.onclick=async()=>{
+      const a=find(btn.dataset.jobContact);
+      const {data:contact}=await supabase.rpc('applicant_contact',{p_app:a.id});
+      const c=(contact&&contact[0])||{};
+      infoOverlay('Contact',`${c.phone?`<div>📞 <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a></div>`:''}${c.contact_email?`<div>✉️ <a href="mailto:${esc(c.contact_email)}">${esc(c.contact_email)}</a></div>`:''}${!c.phone&&!c.contact_email?'<p class="muted">No contact info on file.</p>':''}`);
+    });
+    root.querySelectorAll('[data-job-interview]').forEach(btn=>btn.onclick=async()=>{
+      const a=find(btn.dataset.jobInterview);
+      const info=await detailsForm('Interview',[
+        {name:'location',label:'Interview location'},
+        {name:'phone',label:'Employer contact number',type:'tel'},
+        {name:'when',label:'Interview date and time',type:'datetime-local'},
+        {name:'bring',label:'What to bring'},
+        {name:'details',label:'Extra details'}
+      ],'Send interview');
+      if(!info) return;
+      await supabase.from('job_applications').update({stage:'interview_sent',interview:info}).eq('id',a.id); rerender();
+    });
+    root.querySelectorAll('[data-job-hire]').forEach(btn=>btn.onclick=async()=>{
+      const a=find(btn.dataset.jobHire);
+      if(!confirm('Are you sure you want to hire?')) return;
+      const iv=a.interview||{};
+      const info=await detailsForm('Hire',[
+        {name:'same_location',label:'Same location as interview',type:'checkbox',checked:true,sameAs:iv.location||'',target:'location'},
+        {name:'location',label:'Work location',value:iv.location||''},
+        {name:'same_number',label:'Same number as interview',type:'checkbox',checked:true,sameAs:iv.phone||'',target:'phone'},
+        {name:'phone',label:'Employer contact number',type:'tel',value:iv.phone||''},
+        {name:'bring',label:'What to bring'},
+        {name:'wear',label:'Dress code / what to wear'}
+      ],'Send hire details');
+      if(!info) return;
+      await supabase.from('job_applications').update({stage:'hire_sent',hire_info:info,status:'accepted'}).eq('id',a.id); rerender();
+    });
+    root.querySelectorAll('[data-job-view]').forEach(btn=>btn.onclick=()=>{
+      const a=find(btn.dataset.jobView);
+      const info=a.stage==='hire_sent'?(a.hire_info||{}):(a.interview||{});
+      infoOverlay(a.stage==='hire_sent'?'Hire details':'Interview',`
+        ${info.location?`<div>📍 ${esc(info.location)}</div>`:''}
+        ${info.phone?`<div>📞 ${esc(info.phone)}</div>`:''}
+        ${info.when?`<div>🗓 ${esc(new Date(info.when).toLocaleString())}</div>`:''}
+        ${info.bring?`<div>Bring: ${esc(info.bring)}</div>`:''}
+        ${info.wear?`<div>Wear: ${esc(info.wear)}</div>`:''}
+        ${info.details?`<p>${esc(info.details)}</p>`:''}`);
+      viewedApps.add(a.id); renderList();
+    });
+    root.querySelectorAll('[data-job-emp-reject]').forEach(btn=>btn.onclick=async()=>{
+      if(!confirm('Are you sure you want to reject?')) return;
+      await supabase.from('job_applications').update({stage:'closed',status:'declined'}).eq('id',btn.dataset.jobEmpReject); rerender();
+    });
+    root.querySelectorAll('[data-job-emp-accept]').forEach(btn=>btn.onclick=async()=>{
+      if(!confirm('Are you sure you want to accept?')) return;
+      const a=find(btn.dataset.jobEmpAccept);
+      await supabase.from('job_applications').update({stage:a.stage==='hire_sent'?'hired':'interview_accepted'}).eq('id',a.id); rerender();
+    });
+  }
+
   function renderList(){
     neighborMarkers.forEach(m=>map.removeLayer(m));
     neighborMarkers = [];
@@ -363,7 +515,7 @@ export async function initMap(root, me, onProfileUpdated){
       );
     }
 
-    const prio=n=>activeDeals[n.id]?3:(pendingRequests[n.id]?1:0);
+    const prio=n=>(activeDeals[n.id]||jobPrompts[n.id])?3:(pendingRequests[n.id]?1:0);
     list = [...list].sort((a,b)=>prio(b)-prio(a));
     list.forEach(n=>{
       if(!n.show_pin || n.lat==null || n.lng==null) return; // in list, no pin
@@ -394,11 +546,12 @@ export async function initMap(root, me, onProfileUpdated){
       const _prices=(n.professions||[]).flatMap(p=>(p.services||[]).map(sv=>sv.price).filter(v=>v!=null)); const priceLine=_prices.length?`From $${Math.min(..._prices)}`:'';
       const reqId = pendingRequests[n.id];
       const del = pendingDeliveries[n.id];
-      return `<div class="card ${activeDeals[n.id]?'kind-'+activeDeals[n.id][0].kind:reqId?'kind-contact':''}" data-neighbor-id="${n.id}" ${reqId?`data-contact-req="${reqId}"`:''} style="cursor:pointer" title="View profile">
+      return `<div class="card ${jobPrompts[n.id]?'kind-jobapp':activeDeals[n.id]?'kind-'+activeDeals[n.id][0].kind:reqId?'kind-contact':''}" data-neighbor-id="${n.id}" ${reqId?`data-contact-req="${reqId}"`:''} style="cursor:pointer" title="View profile">
         <div class="row between">
           <div><b>${esc(n.display_name)}</b>${(n.delivery_driver||profLine||priceLine)?`<div class="small muted">${[profLine, n.delivery_driver?'Delivers':'', priceLine].filter(Boolean).join(' · ')}</div>`:'<div class="small muted">Neighbor</div>'}</div>
           ${n.show_pin?`<span class="small muted">${n.distance.toFixed(1)} mi</span>`:'<span class="small muted">pin hidden</span>'}
         </div>
+        ${(jobPrompts[n.id]||[]).map(a=>jobPromptHtml(a,n)).join('')}
         ${(activeDeals[n.id]||[]).map(d=>`<div data-deal-prompt style="margin-top:8px">
           <div class="small" style="text-align:center;margin-bottom:6px">${esc(d.title)} · ${esc(d.status.replace(/_/g,' '))}${d.amount_cents?' · $'+(d.amount_cents/100).toFixed(2):''} · pay by ${esc(d.payment_method==='barter'?'trade':d.payment_method)}</div>
           <div class="row" style="gap:6px;flex-wrap:wrap;justify-content:center">${dealActionsHtml(d, me.id, n.display_name, myRated)}</div>
@@ -429,6 +582,7 @@ export async function initMap(root, me, onProfileUpdated){
       });
     });
     wireContactRequestCards();
+    wireJobPrompts();
     const allActive = Object.values(activeDeals).flat();
     const nameMap={}; list.forEach(n=>nameMap[n.id]=n.display_name);
     wireDealActions(root, allActive, me.id, nameMap, async ()=>{ await loadContactRequests(); renderList(); });

@@ -201,7 +201,14 @@ export async function renderMyDeals(root, myId, onChanged){
         b.disabled=false; return;
       }
       else if(act==='pay'){ await startCardPayment(deal.id); return; }
-      else if(act==='accept') await supabase.from('deals').update({status:'active', ...(deal.kind==='delivery'?{delivery_step:(DELIVERY_STEPS[deal.payment_method]||DELIVERY_STEPS.card)[0]}:{})}).eq('id', deal.id);
+      else if(act==='accept'){
+        if(deal.kind==='delivery'){
+          const {data:claimed} = await supabase.rpc('claim_delivery',{p_deal:deal.id});
+          if(!claimed) alert('Another driver already took this delivery.');
+        } else {
+          await supabase.from('deals').update({status:'active'}).eq('id', deal.id);
+        }
+      }
       else if(act==='decline' || act==='cancel') await supabase.from('deals').update({status:'cancelled'}).eq('id', deal.id);
       else if(act==='finish') await supabase.from('deals').update({status:'awaiting_confirmation', finished_by:myId}).eq('id', deal.id);
       else if(act==='confirm'){
@@ -254,7 +261,14 @@ export function wireDealActions(container, deals, myId, names, rerender){
     try{
       if(act==='view-trade'){ showTradeOffer(deal, names[deal.party_a===myId?deal.party_b:deal.party_a]); b.disabled=false; return; }
       else if(act==='pay'){ await startCardPayment(deal.id); return; }
-      else if(act==='accept') await supabase.from('deals').update({status:'active', ...(deal.kind==='delivery'?{delivery_step:(DELIVERY_STEPS[deal.payment_method]||DELIVERY_STEPS.card)[0]}:{})}).eq('id', deal.id);
+      else if(act==='accept'){
+        if(deal.kind==='delivery'){
+          const {data:claimed} = await supabase.rpc('claim_delivery',{p_deal:deal.id});
+          if(!claimed) alert('Another driver already took this delivery.');
+        } else {
+          await supabase.from('deals').update({status:'active'}).eq('id', deal.id);
+        }
+      }
       else if(act==='decline' || act==='cancel') await supabase.from('deals').update({status:'cancelled'}).eq('id', deal.id);
       else if(act==='finish') await supabase.from('deals').update({status:'awaiting_confirmation', finished_by:myId}).eq('id', deal.id);
       else if(act==='confirm'){
