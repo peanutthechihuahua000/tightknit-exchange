@@ -203,7 +203,7 @@ const NAV_LABELS = { map:'Map', market:'Market', jobs:'Jobs', alerts:'Alerts', b
 
 function shellHtml(){
   return `<header class="top"><div class="wrap row between">
-    <div class="brandbar"><div class="logo-mark" role="img" aria-label="Tightknit Exchange logo"></div><div class="brand">Tightknit <i>Exchange</i></div></div>
+    <div class="brandbar notranslate"><div class="logo-mark" role="img" aria-label="Tightknit Exchange logo"></div><div class="brand">Tightknit <i>Exchange</i></div></div>
     ${langPickerHtml()}
   </div></header>
   ${adBannerHtml()}

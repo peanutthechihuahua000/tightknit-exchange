@@ -25,15 +25,20 @@ export function currentLang(){
   try{ return localStorage.getItem(KEY) || deviceLang(); }catch(e){ return deviceLang(); }
 }
 function setCookie(lang){
-  const val = lang==='en' ? '' : `/en/${lang}`;
-  const exp = lang==='en' ? 'Thu, 01 Jan 1970 00:00:00 GMT' : 'Fri, 31 Dec 9999 23:59:59 GMT';
-  document.cookie = `googtrans=${val}; expires=${exp}; path=/`;
-  document.cookie = `googtrans=${val}; expires=${exp}; path=/; domain=.${location.hostname}`;
+  const past='Thu, 01 Jan 1970 00:00:00 GMT';
+  // Clear every variant first - a leftover domain cookie (e.g. /en/es)
+  // otherwise wins over the new choice and the page stays Spanish.
+  document.cookie=`googtrans=; expires=${past}; path=/`;
+  document.cookie=`googtrans=; expires=${past}; path=/; domain=${location.hostname}`;
+  document.cookie=`googtrans=; expires=${past}; path=/; domain=.${location.hostname}`;
+  if(lang!=='en'){
+    document.cookie=`googtrans=/en/${lang}; expires=Fri, 31 Dec 9999 23:59:59 GMT; path=/`;
+  }
 }
 export function initTranslate(){
   const lang = currentLang();
   document.documentElement.lang = lang;
-  if(lang==='en') return;
+  if(lang==='en'){ setCookie('en'); return; }
   setCookie(lang);
   if(!document.getElementById('google_translate_element')){
     const div=document.createElement('div');
