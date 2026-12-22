@@ -184,7 +184,7 @@ export function myDealsHtml(isGuest=false, services=''){
         <button class="btn auto" id="payoutSetupBtn">💳 Set up</button>
         <button class="btn auto" id="payoutRemoveBtn">Remove</button>
       </div>
-      <div class="pay-btns">
+      <div class="pay-btns pay-btns-row">
         <button class="btn auto pay-brand cashapp" data-pay-handle="cashapp"><span class="pay-glyph">$</span>Cash App</button>
         <button class="btn auto pay-brand venmo" data-pay-handle="venmo"><span class="pay-glyph">V</span>Venmo</button>
         <button class="btn auto pay-brand zelle" data-pay-handle="zelle"><span class="pay-glyph">Z</span>Zelle</button>
@@ -275,7 +275,6 @@ export async function renderMyDeals(root, myId, onChanged){
       <h2 style="margin-top:0;color:${{cashapp:'#00a344',venmo:'#008cff',zelle:'#6d1ed4'}[m]}">${{cashapp:'$',venmo:'V',zelle:'Z'}[m]} ${PAY_LABEL[m]}</h2>
       <label class="f">${hint}<input data-handle maxlength="120" value="${esc(cur)}" placeholder="${m==='zelle'?'email or phone':m==='cashapp'?'cash.app/$YourName':'venmo.com/u/YourName'}"></label>
       <div class="err" data-err></div>
-      ${m!=='zelle'?`<a class="btn pay-brand ${m}" style="display:block;text-align:center;text-decoration:none;margin-bottom:8px" href="${m==='cashapp'?'https://cash.app/':'https://venmo.com/'}" target="_blank" rel="noopener">Open ${PAY_LABEL[m]} to get my link</a>`:''}
       <button class="btn primary" data-save>Save</button>
       <button class="btn" data-cancel>Cancel</button>
     </div>`;

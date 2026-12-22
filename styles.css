@@ -204,3 +204,6 @@ body[data-holiday="usa"] .holiday-strip b,body[data-holiday="thanksgiving"] .hol
 .pay-brand.venmo{background:#008cff}
 .pay-brand.zelle{background:#6d1ed4}
 .pay-brand .pay-glyph{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;background:rgba(255,255,255,.25);margin-right:6px;font-weight:900}
+
+.pay-btns-row{flex-wrap:nowrap}
+.pay-btns-row .pay-brand{flex:1;padding-left:6px;padding-right:6px;white-space:nowrap}
