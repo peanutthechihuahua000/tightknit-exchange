@@ -1,0 +1,71 @@
+// Auto-translation: follows the phone/browser language, with a globe
+// picker in the header to change it. Uses Google Translate's page widget;
+// the choice is remembered on this device.
+const LANGS = [
+  ['en','English'],['es','Español'],['pt','Português'],['fr','Français'],
+  ['de','Deutsch'],['it','Italiano'],['nl','Nederlands'],['pl','Polski'],
+  ['ru','Русский'],['uk','Українська'],['ar','العربية'],['hi','हिन्दी'],
+  ['bn','বাংলা'],['ur','اردو'],['zh-CN','中文 (简体)'],['zh-TW','中文 (繁體)'],
+  ['ja','日本語'],['ko','한국어'],['vi','Tiếng Việt'],['tl','Tagalog'],
+  ['th','ไทย'],['id','Bahasa Indonesia'],['tr','Türkçe'],['fa','فارسی'],
+  ['he','עברית'],['el','Ελληνικά'],['sv','Svenska'],['da','Dansk'],
+  ['fi','Suomi'],['no','Norsk'],['cs','Čeština'],['ro','Română'],
+  ['hu','Magyar'],['sw','Kiswahili'],['am','አማርኛ'],['ht','Kreyòl']
+];
+const KEY = 'tightknit-lang';
+
+function deviceLang(){
+  const raw = (navigator.language || 'en').toLowerCase();
+  if(raw.startsWith('zh-tw') || raw.startsWith('zh-hk')) return 'zh-TW';
+  if(raw.startsWith('zh')) return 'zh-CN';
+  const base = raw.split('-')[0];
+  return LANGS.some(([c])=>c===base) ? base : 'en';
+}
+export function currentLang(){
+  try{ return localStorage.getItem(KEY) || deviceLang(); }catch(e){ return deviceLang(); }
+}
+function setCookie(lang){
+  const val = lang==='en' ? '' : `/en/${lang}`;
+  const exp = lang==='en' ? 'Thu, 01 Jan 1970 00:00:00 GMT' : 'Fri, 31 Dec 9999 23:59:59 GMT';
+  document.cookie = `googtrans=${val}; expires=${exp}; path=/`;
+  document.cookie = `googtrans=${val}; expires=${exp}; path=/; domain=.${location.hostname}`;
+}
+export function initTranslate(){
+  const lang = currentLang();
+  document.documentElement.lang = lang;
+  if(lang==='en') return;
+  setCookie(lang);
+  if(!document.getElementById('google_translate_element')){
+    const div=document.createElement('div');
+    div.id='google_translate_element'; div.style.display='none';
+    document.body.appendChild(div);
+  }
+  window.googleTranslateElementInit = ()=>{
+    new window.google.translate.TranslateElement(
+      {pageLanguage:'en', includedLanguages: LANGS.map(([c])=>c).join(','), autoDisplay:false},
+      'google_translate_element');
+  };
+  if(!document.querySelector('script[data-gtranslate]')){
+    const s=document.createElement('script');
+    s.src='https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit';
+    s.dataset.gtranslate='1';
+    document.head.appendChild(s);
+  }
+}
+export function langPickerHtml(){
+  const cur = currentLang();
+  return `<label class="notranslate" style="display:flex;align-items:center;gap:4px" title="Language">
+    <span aria-hidden="true">🌐</span>
+    <select id="langPicker" aria-label="Language" style="max-width:118px;padding:6px;border-radius:8px">
+      ${LANGS.map(([c,name])=>`<option value="${c}"${c===cur?' selected':''}>${name}</option>`).join('')}
+    </select></label>`;
+}
+export function wireLangPicker(){
+  const sel=document.getElementById('langPicker');
+  if(!sel) return;
+  sel.addEventListener('change', ()=>{
+    try{ localStorage.setItem(KEY, sel.value); }catch(e){}
+    setCookie(sel.value);
+    location.reload();
+  });
+}

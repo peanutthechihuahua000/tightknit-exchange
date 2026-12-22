@@ -178,3 +178,5 @@ body[data-holiday="mothers"]{--accent:#db2777;--holiday-strip:linear-gradient(90
 body[data-holiday="fathers"]{--accent:#0369a1;--holiday-strip:linear-gradient(90deg,#0c2d48,#0369a1,#0c2d48)}
 body[data-holiday="usa"]{--accent:#1d4ed8;--holiday-strip:linear-gradient(90deg,#b91c1c,#1e3a8a,#b91c1c)}
 body[data-holiday="thanksgiving"]{--accent:#c2410c;--holiday-strip:linear-gradient(90deg,#7c2d12,#c2410c,#92400e)}
+.goog-te-banner-frame,.skiptranslate{display:none!important}
+body{top:0!important}

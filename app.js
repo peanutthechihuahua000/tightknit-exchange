@@ -11,6 +11,7 @@ import { adminPanelHtml, renderAdminPanel } from './admin.js';
 import { myDealsHtml, renderMyDeals } from './deals.js';
 import { pushHtml, wirePush } from './push.js';
 import { applyHolidayTheme } from './holiday.js';
+import { initTranslate, langPickerHtml, wireLangPicker } from './translate.js';
 
 let session = null;
 let profile = null;
@@ -150,6 +151,7 @@ async function handleAuthDone(result){
 }
 
 function render(){
+  initTranslate();
   const app = document.getElementById('app');
   // authMode === 'reset' wins even if a session exists: Supabase's recovery
   // link creates a real (if temporary) session so updateUser() has something
@@ -202,6 +204,7 @@ const NAV_LABELS = { map:'Map', market:'Market', jobs:'Jobs', alerts:'Alerts', b
 function shellHtml(){
   return `<header class="top"><div class="wrap row between">
     <div class="brandbar"><div class="logo-mark" role="img" aria-label="Tightknit Exchange logo"></div><div class="brand">Tightknit <i>Exchange</i></div></div>
+    ${langPickerHtml()}
   </div></header>
   ${adBannerHtml()}
   <div class="wrap" style="padding-top:12px"><div id="missionCard">${missionCardHtml()}</div></div>
@@ -236,6 +239,7 @@ function missionCardHtml(){
 }
 
 function wireShell(){
+  wireLangPicker();
   document.querySelectorAll('[data-tab]').forEach(b=>{
     b.addEventListener('click', ()=>{ tab = b.dataset.tab; subview = null; render(); });
   });
