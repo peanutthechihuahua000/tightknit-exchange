@@ -575,7 +575,7 @@ export async function initMap(root, me, onProfileUpdated){
       const popup = `<div style="width:240px;max-width:70vw;max-height:280px;overflow-y:auto;-webkit-overflow-scrolling:touch">
         <div style="display:flex;gap:8px;align-items:center">
           ${n.avatar_url?`<img src="${esc(n.avatar_url)}" style="width:40px;height:40px;border-radius:50%;object-fit:cover">`:''}
-          <div><b>${esc(n.display_name)}</b> ${n.is_guest?guestBadgeHtml:''}${place?`<div style="font-size:.8em;opacity:.75">${esc(place)}</div>`:''}</div>
+          <div><b class="notranslate">${esc(n.display_name)}</b> ${n.is_guest?guestBadgeHtml:''}${place?`<div style="font-size:.8em;opacity:.75">${esc(place)}</div>`:''}</div>
         </div>
         ${profLine?professionsHtml(n.professions):'<div style="margin-top:6px;opacity:.75">Neighbor</div>'}        ${n.delivery_driver?'<div>🚗 Delivers for neighbors</div>':''}
         ${n.about?`<div style="margin-top:6px;font-size:.9em">${esc(n.about)}</div>`:''}
@@ -597,7 +597,7 @@ export async function initMap(root, me, onProfileUpdated){
       const del = pendingDeliveries[n.id];
       return `<div class="card ${jobPrompts[n.id]?'kind-jobapp':activeDeals[n.id]?'kind-'+activeDeals[n.id][0].kind:reqId?'kind-contact':''}" data-neighbor-id="${n.id}" ${reqId?`data-contact-req="${reqId}"`:''} style="cursor:pointer" title="View profile">
         <div class="row between">
-          <div><b>${esc(n.display_name)}</b> ${n.is_guest?guestBadgeHtml:''}${(n.delivery_driver||profLine||priceLine)?`<div class="small muted">${[profLine, n.delivery_driver?'Delivers':'', priceLine].filter(Boolean).join(' · ')}</div>`:'<div class="small muted">Neighbor</div>'}</div>
+          <div><b class="notranslate">${esc(n.display_name)}</b> ${n.is_guest?guestBadgeHtml:''}${(n.delivery_driver||profLine||priceLine)?`<div class="small muted">${[profLine, n.delivery_driver?'Delivers':'', priceLine].filter(Boolean).join(' · ')}</div>`:'<div class="small muted">Neighbor</div>'}</div>
           ${n._prompt?'':n.show_pin?`<span class="small muted">${n.distance.toFixed(1)} mi</span>`:'<span class="small muted">pin hidden</span>'}
         </div>
         ${(jobPrompts[n.id]||[]).map(a=>jobPromptHtml(a,n)).join('')}

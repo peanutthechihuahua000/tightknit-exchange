@@ -35,7 +35,7 @@ export async function renderAlerts(root, myId, canModerate=false){
       </div>
       <b>${esc(a.title)}</b>
       ${a.details?`<p>${esc(a.details)}</p>`:''}
-      <div class="small muted">Posted by ${esc(author.display_name||'a neighbor')} ${guestAuthors.has(a.author_id)?guestBadgeHtml:''} · ${new Date(a.created_at).toLocaleString()}</div>
+      <div class="small muted">Posted by <span class="notranslate">${esc(author.display_name||'a neighbor')}</span> ${guestAuthors.has(a.author_id)?guestBadgeHtml:''} · ${new Date(a.created_at).toLocaleString()}</div>
       ${a.author_id===myId?`<div class="row">
         <button class="btn sm" data-act="toggle-resolved" data-id="${a.id}" data-resolved="${a.resolved}">${a.resolved?'Mark unresolved':'Mark resolved'}</button>
         <button class="btn sm danger" data-act="delete-alert" data-id="${a.id}">Delete</button>

@@ -50,7 +50,7 @@ export async function renderJobs(root, myId, canModerate=false, isGuest=false){
     } else if(myApp){
       if(myApp.status === 'accepted'){
         applySection = `<div class="card small" style="background:var(--surface2)">
-          <b>You're accepted!</b> Contact ${esc(owner.display_name||'the poster')}:
+          <b>You're accepted!</b> Contact <span class="notranslate">${esc(owner.display_name||'the poster')}</span>:
           ${owner.phone?`<div>📞 ${esc(owner.phone)}</div>`:''}
           ${owner.contact_email?`<div>✉️ ${esc(owner.contact_email)}</div>`:''}
           ${!owner.phone && !owner.contact_email ? '<div class="muted">No contact info on file yet for this neighbor.</div>':''}
@@ -76,7 +76,7 @@ export async function renderJobs(root, myId, canModerate=false, isGuest=false){
       <b>${esc(j.title)}</b>
       ${j.pay?`<div style="color:#16a34a;font-weight:800;font-size:28px;line-height:1.2">${esc(j.pay)}</div>`:''}
       <p>${esc(j.description)}</p>
-      <div class="small muted">Posted by ${esc(owner.display_name||'a neighbor')} ${guestOwners.has(j.owner_id)?guestBadgeHtml:''} · ${new Date(j.created_at).toLocaleDateString()}</div>
+      <div class="small muted">Posted by <span class="notranslate">${esc(owner.display_name||'a neighbor')}</span> ${guestOwners.has(j.owner_id)?guestBadgeHtml:''} · ${new Date(j.created_at).toLocaleDateString()}</div>
       ${applySection}
       ${!isOwner?`<div class="row">${reportButtonHtml('job', j.id)}${canModerate?`<button class="btn sm danger" data-act="job-delete" data-id="${j.id}">Remove (admin)</button>`:''}</div>`:''}
     </div>`;
@@ -167,7 +167,7 @@ async function renderApplicants(box, jobId){
   box.innerHTML = data.map(a=>{
     const p = { ...(a.profiles || {}), ...(contacts[a.applicant_id] || {}) };
     return `<div class="card small">
-      <b>${esc(p.display_name||'A neighbor')}</b> <span class="pill">${esc(a.status)}</span>
+      <b class="notranslate">${esc(p.display_name||'A neighbor')}</b> <span class="pill">${esc(a.status)}</span>
       ${a.message?`<p>${esc(a.message)}</p>`:''}
       ${a.status==='accepted' ? `${p.phone?`<div>📞 ${esc(p.phone)}</div>`:''}${p.contact_email?`<div>✉️ ${esc(p.contact_email)}</div>`:''}` : ''}
       ${a.status==='pending' ? `<div class="row">

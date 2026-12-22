@@ -53,7 +53,7 @@ export async function renderListings(root, myId, canModerate=false, isGuest=fals
     return `<div data-filter-card data-category="${esc(l.category)}" data-search="${esc((l.title+' '+l.category+' '+(l.description||'')+' '+(seller.display_name||'')).toLowerCase())}" class="card stack ${l._highlighted && !l._expired ? 'listing-highlighted' : ''}">
       <div class="row between"><b>${l._highlighted && !l._expired ? '⭐ ' : ''}${esc(l.title)}</b>${l._expired?'<span class="pill alert">Expired</span>':l.sold?'<span class="pill">Sold</span>':'<span class="pill green">Available</span>'}</div>
       <div style="color:#16a34a;font-weight:800;font-size:28px;line-height:1.2">${esc(l.price)}</div>
-      <div class="small muted">${esc(l.category)} · listed by ${esc(seller.display_name||'a neighbor')} ${guestOwners.has(l.owner_id)?guestBadgeHtml:''}</div>
+      <div class="small muted">${esc(l.category)} · listed by <span class="notranslate">${esc(seller.display_name||'a neighbor')}</span> ${guestOwners.has(l.owner_id)?guestBadgeHtml:''}</div>
       ${photos.length?`<div class="photo-grid">${photos.map(p=>`<img src="${esc(p)}">`).join('')}</div>`:''}
       ${l.video_url?`<video class="listing-video" src="${esc(l.video_url)}" controls playsinline preload="metadata"></video>`:''}
       <p>${esc(l.description||'')}</p>
@@ -65,7 +65,7 @@ export async function renderListings(root, myId, canModerate=false, isGuest=fals
           <button class="btn sm" data-act="extend-listing" data-id="${l.id}" data-expires="${l._expires.toISOString()}">📺 Extend 2 weeks (watch ad)</button>
           <button class="btn sm danger" data-act="delete-listing" data-id="${l.id}">Delete</button>
         </div>`
-        :`${isGuest?'<div class="small muted">Request to buy to connect with the seller.</div>':`<div class="small">Contact ${esc(seller.display_name||'the seller')}: ${esc(seller.phone||'no phone')} · ${esc(seller.contact_email||'no email')}</div>`}
+        :`${isGuest?'<div class="small muted">Request to buy to connect with the seller.</div>':`<div class="small">Contact <span class="notranslate">${esc(seller.display_name||'the seller')}</span>: ${esc(seller.phone||'no phone')} · ${esc(seller.contact_email||'no email')}</div>`}
           <div class="row">${!l.sold?`<button class="btn sm primary" data-deal data-other="${l.owner_id}" data-myrole="buyer" data-otherrole="seller" data-kind="sale" data-amount="${(String(l.price).match(/[0-9]+(\.[0-9]{1,2})?/)||[''])[0]}" data-title="Buy: ${esc(l.title)}">Request to buy</button>`:''}${reportButtonHtml('listing', l.id)}${canModerate?`<button class="btn sm danger" data-act="delete-listing" data-id="${l.id}">Remove (admin)</button>`:''}</div>`}
     </div>`;
   }).join('');

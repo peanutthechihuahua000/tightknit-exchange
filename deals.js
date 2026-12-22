@@ -272,7 +272,7 @@ export async function renderMyDeals(root, myId, onChanged){
     return `<div class="card stack" style="gap:4px">
       <div class="row between"><b>${esc(d.title)}</b><span class="pill">${esc(d.status.replace(/_/g,' '))}</span></div>
       ${amountHtml(d)}
-      <div class="small muted">With ${esc(names[otherId]||'a neighbor')} · you are the ${roleName(myRole).toLowerCase()}${d.payment_method?` · pay by ${esc(d.payment_method==='barter'?'trade':d.payment_method)}`:''}${d.paid?' · PAID ✓':''} · ${new Date(d.created_at).toLocaleDateString()}</div>
+      <div class="small muted">With <span class="notranslate">${esc(names[otherId]||'a neighbor')}</span> · you are the ${roleName(myRole).toLowerCase()}${d.payment_method?` · pay by ${esc(d.payment_method==='barter'?'trade':d.payment_method)}`:''}${d.paid?' · PAID ✓':''} · ${new Date(d.created_at).toLocaleDateString()}</div>
       ${tradeHtml}
     </div>`;
   }).join('');

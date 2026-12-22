@@ -137,7 +137,7 @@ export async function renderAdminPanel(root, me) {
       m.last_sign_in_at ? `Last signed in ${new Date(m.last_sign_in_at).toLocaleString()}` : 'Never signed in yet'
     ].filter(Boolean);
     return `<div class="card stack" data-member-card="${m.id}">
-      <div class="row between"><b>${esc(m.display_name || m.username)}</b>${memberStatus(m)}</div>
+      <div class="row between"><b class="notranslate">${esc(m.display_name || m.username)}</b>${memberStatus(m)}</div>
       <div class="small muted">@${esc(m.username)} · joined ${new Date(m.created_at).toLocaleDateString()}</div>
       <div class="small">${detailLines.join('<br>')}</div>
       ${buttons.length ? `<div class="row">${buttons.join('')}</div>` : ''}

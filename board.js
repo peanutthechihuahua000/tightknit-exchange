@@ -43,14 +43,14 @@ export async function renderPosts(root, myId, canModerate=false, isGuest=false){
   }
   const byPost={}; comments.forEach(c=>(byPost[c.post_id]=byPost[c.post_id]||[]).push(c));
   el.innerHTML = data.map(p=>`<div class="card stack">
-    <div class="small muted">${esc(p.profiles?p.profiles.display_name:'A neighbor')} ${guestAuthors.has(p.author_id)?guestBadgeHtml:''} · ${new Date(p.created_at).toLocaleString()}</div>
+    <div class="small muted"><span class="notranslate">${esc(p.profiles?p.profiles.display_name:'A neighbor')}</span> ${guestAuthors.has(p.author_id)?guestBadgeHtml:''} · ${new Date(p.created_at).toLocaleString()}</div>
     <div>${esc(p.body)}</div>
     ${(p.photos && p.photos.length) ? `<div class="photo-grid">${p.photos.map(ph=>`<img src="${esc(ph)}">`).join('')}</div>` : ''}
     ${p.author_id===myId?`<div class="row"><button class="btn sm danger" data-act="delete-post" data-id="${p.id}">Delete</button></div>`
       :`<div class="row">${reportButtonHtml('post', p.id)}${canModerate?`<button class="btn sm danger" data-act="delete-post" data-id="${p.id}">Remove (admin)</button>`:''}</div>`}
     <div class="stack" style="gap:6px;border-top:1px solid var(--border,#ddd);padding-top:8px">
       ${(byPost[p.id]||[]).map(c=>`<div class="small">
-        <b>${esc(cNames[c.author_id]||'A neighbor')}</b> ${guestAuthors.has(c.author_id)?guestBadgeHtml:''} <span class="muted">${new Date(c.created_at).toLocaleString()}</span>
+        <b class="notranslate">${esc(cNames[c.author_id]||'A neighbor')}</b> ${guestAuthors.has(c.author_id)?guestBadgeHtml:''} <span class="muted">${new Date(c.created_at).toLocaleString()}</span>
         <div>${esc(c.body)}</div>
         ${(c.author_id===myId||canModerate)?`<button class="btn sm danger" data-act="delete-comment" data-id="${c.id}">Delete</button>`:''}
       </div>`).join('')}

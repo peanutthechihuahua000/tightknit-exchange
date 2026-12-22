@@ -96,7 +96,7 @@ export async function openNeighborProfile(n, myId, viewerIsGuest=false){
   overlay.innerHTML = `<div class="ad-gate-card" style="text-align:left;max-height:88vh;overflow:auto">
     <div class="row" style="gap:10px;align-items:center">
       ${n.avatar_url?`<img src="${esc(n.avatar_url)}" style="width:56px;height:56px;border-radius:50%;object-fit:cover">`:''}
-      <div><h2 style="margin:0">${esc(n.display_name)} ${n.is_guest?guestBadgeHtml:''}</h2>
+      <div><h2 style="margin:0" class="notranslate">${esc(n.display_name)} ${n.is_guest?guestBadgeHtml:''}</h2>
       ${place?`<div class="small muted">${esc(place)}</div>`:''}</div>
       <button class="btn sm" data-close style="margin-left:auto">✕</button>
     </div>
