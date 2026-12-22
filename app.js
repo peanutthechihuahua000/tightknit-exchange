@@ -338,7 +338,7 @@ async function renderTab(){
     wireAlertActions(content, ()=>renderTab());
   } else if(tab === 'profile'){
     const canModerate = !!(profile.is_admin || profile.is_moderator);
-    content.innerHTML = profileEditHtml(profile) + (isGuest?'':pushHtml()) + servicesHtml(profile) + myDealsHtml(isGuest) + (canModerate ? adminPanelHtml(profile) : '');
+    content.innerHTML = profileEditHtml(profile) + (isGuest?'':pushHtml()) + myDealsHtml(isGuest, servicesHtml(profile)) + (canModerate ? adminPanelHtml(profile) : '');
     renderMyDeals(content, session.user.id);
     if(!isGuest) wirePush(content, session.user.id);
     if(canModerate) renderAdminPanel(content, profile);

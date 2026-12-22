@@ -123,16 +123,14 @@ export function profileEditHtml(p){
 
 export function servicesHtml(p){
   if(p.is_guest) return '';
-  return `<div class="wrap"><div class="card stack">
-    <details>
+  return `<details>
       <summary style="font-size:1.25em;font-weight:700;cursor:pointer">Services</summary>
       <div class="stack" style="gap:8px;margin-top:8px">
         <div id="professionsEditor" class="stack" style="gap:10px" data-initial="${esc(JSON.stringify(p.professions||[]))}"></div>
         <button class="btn sm" type="button" id="addProfessionBtn">+ Add profession</button>
         <button class="btn primary" type="button" id="saveServicesBtn">Save services</button>
       </div>
-    </details>
-  </div></div>`;
+    </details>`;
 }
 
 async function uploadAvatar(userId, file){

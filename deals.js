@@ -155,8 +155,9 @@ export async function checkPendingRatings(myId){
   }
 }
 
-export function myDealsHtml(isGuest=false){
+export function myDealsHtml(isGuest=false, services=''){
   return `<div class="wrap"><div class="card stack">
+    ${services}
     ${isGuest?'':`<details><summary style="font-size:1.25em;font-weight:700;cursor:pointer">Payments</summary>
       <div class="pay-btns">
         <button class="btn auto" id="payoutSetupBtn">💳 Set up</button>
