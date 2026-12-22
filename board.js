@@ -26,12 +26,33 @@ export async function renderPosts(root, myId, canModerate=false){
   const {data, error} = await supabase.from('posts').select('*, profiles!posts_author_id_fkey(display_name)').order('created_at',{ascending:false}).limit(100);
   if(error){ el.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
   if(!data.length){ el.innerHTML = '<div class="card muted">No posts yet.</div>'; return; }
+  // Replies (v117). If the SQL has not run yet, posts still show.
+  let comments=[];
+  const cr = await supabase.from('post_comments').select('*')
+    .in('post_id', data.map(p=>p.id)).order('created_at',{ascending:true}).limit(500);
+  if(!cr.error) comments = cr.data||[];
+  const cIds=[...new Set(comments.map(c=>c.author_id))];
+  const {data:cProfs}=cIds.length?await supabase.from('profiles').select('id,display_name').in('id',cIds):{data:[]};
+  const cNames={}; (cProfs||[]).forEach(p=>cNames[p.id]=p.display_name);
+  const byPost={}; comments.forEach(c=>(byPost[c.post_id]=byPost[c.post_id]||[]).push(c));
   el.innerHTML = data.map(p=>`<div class="card stack">
     <div class="small muted">${esc(p.profiles?p.profiles.display_name:'A neighbor')} · ${new Date(p.created_at).toLocaleString()}</div>
     <div>${esc(p.body)}</div>
     ${(p.photos && p.photos.length) ? `<div class="photo-grid">${p.photos.map(ph=>`<img src="${esc(ph)}">`).join('')}</div>` : ''}
     ${p.author_id===myId?`<div class="row"><button class="btn sm danger" data-act="delete-post" data-id="${p.id}">Delete</button></div>`
       :`<div class="row">${reportButtonHtml('post', p.id)}${canModerate?`<button class="btn sm danger" data-act="delete-post" data-id="${p.id}">Remove (admin)</button>`:''}</div>`}
+    <div class="stack" style="gap:6px;border-top:1px solid var(--border,#ddd);padding-top:8px">
+      ${(byPost[p.id]||[]).map(c=>`<div class="small">
+        <b>${esc(cNames[c.author_id]||'A neighbor')}</b> <span class="muted">${new Date(c.created_at).toLocaleString()}</span>
+        <div>${esc(c.body)}</div>
+        ${(c.author_id===myId||canModerate)?`<button class="btn sm danger" data-act="delete-comment" data-id="${c.id}">Delete</button>`:''}
+      </div>`).join('')}
+      <form data-comment-form="${p.id}" class="row" style="gap:6px">
+        <input name="body" maxlength="500" placeholder="Reply..." style="flex:1" required>
+        <button class="btn sm primary" type="submit">Reply</button>
+      </form>
+      <div class="err" data-comment-err="${p.id}"></div>
+    </div>
   </div>`).join('');
 }
 
@@ -82,4 +103,28 @@ export function wireBoardActions(root, onChanged){
     await supabase.from('posts').delete().eq('id', b.dataset.id);
     onChanged();
   }));
+  root.querySelectorAll('[data-act=delete-comment]').forEach(b=>b.addEventListener('click', async ()=>{
+    busy(b);
+    await supabase.from('post_comments').delete().eq('id', b.dataset.id);
+    onChanged();
+  }));
+  root.querySelectorAll('[data-comment-form]').forEach(form=>{
+    form.addEventListener('submit', async e=>{
+      e.preventDefault();
+      const postId=form.dataset.commentForm;
+      const errBox=root.querySelector(`[data-comment-err="${postId}"]`);
+      const body=form.querySelector('input[name=body]').value.trim();
+      const btn=form.querySelector('button[type=submit]');
+      if(errBox) errBox.textContent='';
+      if(!body) return;
+      const blocked=checkContent(body);
+      if(blocked){ if(errBox) errBox.textContent=blocked; return; }
+      busy(btn);
+      const {data:{user}} = await supabase.auth.getUser();
+      const {error}=await supabase.from('post_comments')
+        .insert({post_id:postId, author_id:user.id, body});
+      if(error){ busy(btn,false); if(errBox) errBox.textContent=error.message; return; }
+      onChanged();
+    });
+  });
 }

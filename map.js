@@ -1,7 +1,7 @@
 import { supabase } from './supabaseClient.js';
 import { esc, busy } from './auth.js';
 import { openNeighborProfile, professionsHtml } from './neighbor.js';
-import { dealActionsHtml, wireDealActions, amountHtml, wireMoneyInput, parseMoney, fmtMoney } from './deals.js';
+import { dealActionsHtml, wireDealActions, amountHtml, wireMoneyInput, parseMoney, fmtMoney, checkPendingRatings, PAYER_ROLES } from './deals.js';
 
 const MILES_TO_METERS = 1609.34;
 const DEFAULT_CENTER = [39.8283, -98.5795]; // center of the US, used only if we truly have no location yet
@@ -284,6 +284,7 @@ export async function initMap(root, me, onProfileUpdated){
   let activeDeals = {}; // other_id -> [deals]
   let myRated = new Set();
   let jobPrompts = {}; // other_id -> [apps]
+  let promptNeighbors = []; // prompt people outside radius/search, pinned top
   const viewedApps = new Set();
   async function loadContactRequests(){
     // All five lookups at once instead of one after another.
@@ -294,7 +295,7 @@ export async function initMap(root, me, onProfileUpdated){
         .select('id,party_a,title,payment_method,amount_cents')
         .eq('party_b', me.id).eq('role_b','driver').eq('kind','delivery').eq('status','requested'),
       supabase.from('deals').select('*').or(`party_a.eq.${me.id},party_b.eq.${me.id}`)
-        .in('status',['requested','active','awaiting_confirmation']),
+        .in('status',['requested','active','awaiting_confirmation','completed']),
       supabase.from('ratings').select('deal_id').eq('rater_id', me.id),
       supabase.from('job_applications')
         .select('*, jobs!inner(id,title,owner_id)')
@@ -307,6 +308,14 @@ export async function initMap(root, me, onProfileUpdated){
     myRated = new Set((ratings||[]).map(r=>r.deal_id));
     activeDeals = {};
     (myDeals||[]).forEach(d=>{
+      // Completed deals only prompt for legacy leftovers: unpaid card
+      // (payer still owes Pay) or a missing amount to set.
+      if(d.status==='completed'){
+        const myRole = d.party_a===me.id ? d.role_a : d.role_b;
+        const owesPay = d.payment_method==='card' && d.amount_cents && !d.paid && PAYER_ROLES.includes(myRole);
+        const needsAmount = !d.amount_cents && d.payment_method!=='barter';
+        if(!owesPay && !needsAmount) return;
+      }
       const other = d.party_a===me.id ? d.party_b : d.party_a;
       (activeDeals[other] = activeDeals[other] || []).push(d);
     });
@@ -317,6 +326,19 @@ export async function initMap(root, me, onProfileUpdated){
       const other = employer===me.id ? a.applicant_id : employer;
       (jobPrompts[other] = jobPrompts[other] || []).push(a);
     });
+    // Anyone with a waiting prompt gets a card pinned to the top of
+    // Neighbors even if they are outside the radius/search (v117) —
+    // prompts must never be stranded where nobody can tap them.
+    const promptIds = [...new Set([...Object.keys(activeDeals),
+      ...Object.keys(jobPrompts), ...Object.keys(pendingRequests)])]
+      .filter(id=>!allNeighbors.some(n=>n.id===id));
+    promptNeighbors = [];
+    if(promptIds.length){
+      const {data: profs} = await supabase.from('profiles')
+        .select('id,display_name,avatar_url,about,neighborhood,city,state,professions,delivery_driver')
+        .in('id', promptIds);
+      promptNeighbors = (profs||[]).map(n=>({...n, show_pin:false, distance:0, _prompt:true}));
+    }
   }
   function wireContactRequestCards(){
     root.querySelectorAll('[data-del-accept],[data-del-decline]').forEach(btn=>{
@@ -325,7 +347,7 @@ export async function initMap(root, me, onProfileUpdated){
         const id = btn.dataset.delAccept || btn.dataset.delDecline;
         busy(btn);
         const del = Object.values(pendingDeliveries).find(d=>d.id===id);
-        const firstStep = del && del.payment_method!=='card' ? 'depart_buyer' : 'depart_pickup';
+        const firstStep = del && del.payment_method!=='card' ? 'got_payment' : 'picked_up';
         await supabase.from('deals').update({status: btn.dataset.delAccept?'active':'cancelled', delivery_step: btn.dataset.delAccept?firstStep:null}).eq('id', id);
         await loadContactRequests(); renderList();
       });
@@ -533,6 +555,9 @@ export async function initMap(root, me, onProfileUpdated){
 
     const prio=n=>(activeDeals[n.id]||jobPrompts[n.id])?3:(pendingRequests[n.id]?1:0);
     list = [...list].sort((a,b)=>prio(b)-prio(a));
+    // Prompt cards bypass radius/search/price filters, pinned on top.
+    const injected = promptNeighbors.filter(n=>!list.some(x=>x.id===n.id));
+    if(injected.length) list = [...injected, ...list];
     list.forEach(n=>{
       if(!n.show_pin || n.lat==null || n.lng==null) return; // in list, no pin
       const [jl, jg] = [n.lat, n.lng]; // already approximate from the server
@@ -565,7 +590,7 @@ export async function initMap(root, me, onProfileUpdated){
       return `<div class="card ${jobPrompts[n.id]?'kind-jobapp':activeDeals[n.id]?'kind-'+activeDeals[n.id][0].kind:reqId?'kind-contact':''}" data-neighbor-id="${n.id}" ${reqId?`data-contact-req="${reqId}"`:''} style="cursor:pointer" title="View profile">
         <div class="row between">
           <div><b>${esc(n.display_name)}</b>${(n.delivery_driver||profLine||priceLine)?`<div class="small muted">${[profLine, n.delivery_driver?'Delivers':'', priceLine].filter(Boolean).join(' · ')}</div>`:'<div class="small muted">Neighbor</div>'}</div>
-          ${n.show_pin?`<span class="small muted">${n.distance.toFixed(1)} mi</span>`:'<span class="small muted">pin hidden</span>'}
+          ${n._prompt?'':n.show_pin?`<span class="small muted">${n.distance.toFixed(1)} mi</span>`:'<span class="small muted">pin hidden</span>'}
         </div>
         ${(jobPrompts[n.id]||[]).map(a=>jobPromptHtml(a,n)).join('')}
         ${(activeDeals[n.id]||[]).map(d=>`<div data-deal-prompt style="margin-top:8px">
@@ -594,7 +619,8 @@ export async function initMap(root, me, onProfileUpdated){
     }).join('') : '<div class="card muted">No neighbors in range yet.</div>';
     root.querySelectorAll('[data-neighbor-id]').forEach(card=>{
       card.addEventListener('click', ()=>{
-        const n = allNeighbors.find(x=>x.id===card.dataset.neighborId);
+        const n = allNeighbors.find(x=>x.id===card.dataset.neighborId)
+          || promptNeighbors.find(x=>x.id===card.dataset.neighborId);
         if(n) openNeighborProfile(n, me.id);
       });
     });
@@ -637,4 +663,5 @@ export async function initMap(root, me, onProfileUpdated){
   });
 
   await loadNeighbors();
+  checkPendingRatings(me.id);
 }

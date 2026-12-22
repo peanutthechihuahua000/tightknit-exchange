@@ -41,23 +41,36 @@ export function wireDealButtons(root, myId, onDone){
         otherRole: b.dataset.otherrole, kind: b.dataset.kind, title: b.dataset.title,
         paymentMethod: choice.method, amountCents: choice.amountCents, tradeOffer: choice.tradeOffer, pickupAddress: choice.pickupAddress
       });
-      delete b.dataset.busy; delete b.dataset.label; b.removeAttribute('aria-busy'); b.textContent = 'Requested ✓ — see Me tab';
+      delete b.dataset.busy; delete b.dataset.label; b.removeAttribute('aria-busy'); b.textContent = 'Requested ✓ — see Neighbors';
       if(onDone) onDone();
     }catch(err){ busy(b,false); alert(err.message); }
   }));
 }
 
 
+// v117: fewer taps. Card: Picked up -> Arrived -> Complete.
+// Cash/trade: Got payment/trade first, then the same three.
 const DELIVERY_STEPS = {
-  card:   ['depart_pickup','arrive_pickup','picked_up','depart_dropoff','arrive_dropoff','complete'],
-  cash:   ['depart_buyer','arrive_buyer','got_payment','depart_pickup','arrive_pickup','picked_up','depart_dropoff','arrive_dropoff','complete'],
-  barter: ['depart_buyer','arrive_buyer','got_payment','depart_pickup','arrive_pickup','picked_up','depart_dropoff','arrive_dropoff','complete']
+  card:   ['picked_up','arrived','complete'],
+  cash:   ['got_payment','picked_up','arrived','complete'],
+  barter: ['got_payment','picked_up','arrived','complete']
 };
 const STEP_LABEL = {
-  depart_pickup:'Depart', arrive_pickup:'Arrive', picked_up:'Picked up',
-  depart_dropoff:'Depart', arrive_dropoff:'Arrive', complete:'Complete',
-  depart_buyer:'Depart', arrive_buyer:'Arrive', got_payment:'Got payment/trade'
+  picked_up:'Picked up', arrived:'Arrived', complete:'Complete',
+  got_payment:'Got payment/trade'
 };
+// Old in-flight deliveries may sit on a removed step; fold them forward.
+function normStep(deal){
+  const seq = DELIVERY_STEPS[deal.payment_method] || DELIVERY_STEPS.card;
+  const s = deal.delivery_step;
+  if(seq.includes(s)) return s;
+  if(s==='depart_buyer' || s==='arrive_buyer') return seq[0];
+  if(s==='depart_pickup' || s==='arrive_pickup') return 'picked_up';
+  if(s==='depart_dropoff' || s==='arrive_dropoff') return 'arrived';
+  return seq[0];
+}
+export const PAYER_ROLES = ['buyer','client','employer'];
+const rateSkipKey = id => 'tk-rate-skip-' + id;
 
 
 // ---- Money: always shown/typed as $Dollars.cents ----
@@ -101,25 +114,45 @@ export async function promptRating(deal, myId){
       <p>How was ${esc(name)} as your ${roleName(otherRole).toLowerCase()}?</p>
       <div data-stars style="font-size:38px;color:#f5b301;cursor:pointer">${[1,2,3,4,5].map(i=>`<span data-star="${i}">★</span>`).join('')}</div>
       <div class="err" data-err></div>
-      <button class="btn primary" data-save>Save rating</button>
       <button class="btn" data-skip>Skip</button>
     </div>`;
     document.body.appendChild(overlay); wireMoneyInputs(overlay);
-    let chosen = 5;
     const els = overlay.querySelectorAll('[data-star]');
-    const paint = ()=>els.forEach(el=>el.style.opacity = Number(el.dataset.star)<=chosen?'1':'.25');
-    paint();
-    els.forEach(el=>el.addEventListener('click', ()=>{ chosen = Number(el.dataset.star); paint(); }));
-    overlay.querySelector('[data-skip]').addEventListener('click', ()=>{ overlay.remove(); resolve(false); });
-    overlay.querySelector('[data-save]').addEventListener('click', async e=>{
-      busy(e.currentTarget);
+    els.forEach(el=>el.addEventListener('click', async ()=>{
+      const chosen = Number(el.dataset.star);
+      els.forEach(x=>x.style.opacity = Number(x.dataset.star)<=chosen?'1':'.25');
+      overlay.querySelector('[data-skip]').disabled = true;
       const {error} = await supabase.from('ratings').insert({
         rater_id: myId, ratee_id: otherId, role: otherRole, stars: chosen, deal_id: deal.id
       });
-      if(error){ busy(overlay.querySelector('[data-save]'),false); overlay.querySelector('[data-err]').textContent = error.message; return; }
+      if(error && !/duplicate|unique/i.test(error.message)){
+        overlay.querySelector('[data-err]').textContent = error.message;
+        overlay.querySelector('[data-skip]').disabled = false; return;
+      }
       overlay.remove(); resolve(true);
+    }));
+    overlay.querySelector('[data-skip]').addEventListener('click', ()=>{
+      try{ localStorage.setItem(rateSkipKey(deal.id),'1'); }catch(e){}
+      overlay.remove(); resolve(false);
     });
   });
+}
+
+const promptedThisLoad = new Set();
+// Other party gets the rating popup on next load if unrated and not skipped.
+export async function checkPendingRatings(myId){
+  const [{data:deals},{data:ratings}] = await Promise.all([
+    supabase.from('deals').select('*').or(`party_a.eq.${myId},party_b.eq.${myId}`)
+      .eq('status','completed').order('created_at',{ascending:false}).limit(20),
+    supabase.from('ratings').select('deal_id').eq('rater_id', myId)
+  ]);
+  const rated = new Set((ratings||[]).map(r=>r.deal_id));
+  for(const d of (deals||[])){
+    if(rated.has(d.id) || promptedThisLoad.has(d.id)) continue;
+    try{ if(localStorage.getItem(rateSkipKey(d.id))) continue; }catch(e){}
+    promptedThisLoad.add(d.id);
+    await promptRating(d, myId);
+  }
 }
 
 export function myDealsHtml(){
@@ -152,21 +185,22 @@ export function dealActionsHtml(d, myId, otherName, rated){
     else if(d.status==='awaiting_confirmation' && d.payment_method==='card' && d.amount_cents && !d.paid)
       actions = `<span class="pill">Payment first, then confirm finished</span> <button class="btn sm" data-deal-act="cancel" data-confirm-cancel="1" data-id="${d.id}">Cancel</button>`;
     else if(d.status==='awaiting_confirmation' && d.finished_by!==myId)
-      actions = `<button class="btn sm primary" data-deal-act="confirm" data-id="${d.id}">Confirm finished</button> <button class="btn sm" data-deal-act="cancel" data-confirm-cancel="1" data-id="${d.id}">Cancel</button>`;
+      actions = `<button class="btn sm primary" data-deal-act="confirm" data-id="${d.id}">${PAYER_ROLES.includes(myRole) && d.payment_method!=='card' ? 'Confirm paid & finished' : 'Confirm finished'}</button> <button class="btn sm" data-deal-act="cancel" data-confirm-cancel="1" data-id="${d.id}">Cancel</button>`;
     else if(d.status==='awaiting_confirmation')
       actions = `<span class="pill">Waiting for ${esc(names[otherId]||'them')} to confirm it's finished</span> <button class="btn sm" data-deal-act="cancel" data-confirm-cancel="1" data-id="${d.id}">Cancel</button>`;
-    else if(d.status==='completed' && !rated.has(d.id))
-      actions = `<button class="btn sm primary" data-deal-act="rate" data-id="${d.id}">Rate ${esc(names[otherId]||'them')}</button> <button class="btn sm" data-deal-act="skip-rate" data-id="${d.id}">Skip</button>`;
+    // completed: rating is a center-screen popup, not a button. Only a
+    // legacy unpaid card deal / missing amount still prompts here (Neighbors).
     if(d.kind==='delivery' && myRole==='driver' && d.status==='active'){
       if(d.payment_method==='card' && d.amount_cents && !d.paid){
         actions = `<span class="pill">Waiting for card payment</span>`;
       } else {
-        const seq = DELIVERY_STEPS[d.payment_method] || DELIVERY_STEPS.card;
-        const step = seq.includes(d.delivery_step) ? d.delivery_step : seq[0];
+        const step = normStep(d);
         actions = `<button class="btn sm" data-delivery-map="${d.id}">🗺 Map</button> <button class="btn sm primary" data-delivery-step="${d.id}">${STEP_LABEL[step]||'Next'}</button>`;
       }
     }
-    const payerRoles = ['buyer','client','employer'];
+    if(d.kind==='delivery' && myRole!=='driver' && d.status==='active')
+      actions = `<span class="pill">Delivery in progress</span> <button class="btn sm" data-deal-act="cancel" data-id="${d.id}">Cancel deal</button>`;
+    const payerRoles = PAYER_ROLES;
     if(d.payment_method==='card' && d.amount_cents && !d.paid && payerRoles.includes(myRole) && ['active','awaiting_confirmation','completed'].includes(d.status)){
       const fee = Math.round(d.amount_cents*0.029)+30+Math.round(d.amount_cents*0.02);
       actions += `${actions?' ':''}<button class="btn sm primary" data-deal-act="pay" data-id="${d.id}">💳 Pay $${((d.amount_cents+fee)/100).toFixed(2)} by card</button>`;
@@ -209,159 +243,132 @@ export async function renderMyDeals(root, myId, onChanged){
   renderActivity(root, myId, onChanged);
   const box = root.querySelector('#myDeals');
   if(!box) return;
-  const [{data: deals, error}, {data: myRatings}] = await Promise.all([
-    supabase.from('deals').select('*').or(`party_a.eq.${myId},party_b.eq.${myId}`).order('created_at',{ascending:false}).limit(50),
-    supabase.from('ratings').select('deal_id').eq('rater_id', myId)
-  ]);
+  // Records only — every action button lives on Neighbors (v117).
+  const {data: deals, error} = await supabase.from('deals').select('*')
+    .or(`party_a.eq.${myId},party_b.eq.${myId}`).order('created_at',{ascending:false}).limit(50);
   if(error){ box.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
-  const rated = new Set((myRatings||[]).map(r=>r.deal_id));
-  if(!deals.filter(d=>['completed','cancelled'].includes(d.status)).length){
-    box.innerHTML = `<p class="small muted">No deals yet. Request to buy on a listing, hire a provider from their profile, or start a job — when it's finished and both sides confirm, you'll each get one optional rating prompt. Or just contact each other off the app and skip all this.</p>`;
+  if(!deals.length){
+    box.innerHTML = `<p class="small muted">No deals yet.</p>`;
     return;
   }
   const ids = [...new Set(deals.map(d=>d.party_a===myId?d.party_b:d.party_a))];
   const {data: profs} = await supabase.from('profiles').select('id,display_name').in('id', ids);
   const names = {}; (profs||[]).forEach(p=>names[p.id]=p.display_name);
-  box.innerHTML = deals.filter(d=>['completed','cancelled'].includes(d.status)).map(d=>{
+  box.innerHTML = deals.map(d=>{
     const otherId = d.party_a===myId?d.party_b:d.party_a;
     const myRole = d.party_a===myId?d.role_a:d.role_b;
-    const iRequested = d.party_a===myId;
-    const actions = d.status==='completed' ? dealActionsHtml(d,myId,names[otherId],rated) : '';
+    let tradeHtml='';
+    if(d.trade_offer){
+      let offer=null; try{ offer=JSON.parse(d.trade_offer); }catch(e){}
+      tradeHtml = `<details><summary class="small" style="cursor:pointer">🤝 Trade offer</summary>
+        ${offer?`<div class="small"><b>${esc(offer.title||'')}</b>${offer.category?` · ${esc(offer.category)}`:''}${offer.value?` · ${esc(offer.value)}`:''}</div>
+        ${(offer.photos||[]).length?`<div class="photo-grid">${offer.photos.map(u=>`<img src="${esc(u)}">`).join('')}</div>`:''}
+        ${offer.description?`<p class="small">${esc(offer.description)}</p>`:''}`
+        :`<p class="small">${esc(d.trade_offer)}</p>`}</details>`;
+    }
     return `<div class="card stack" style="gap:4px">
       <div class="row between"><b>${esc(d.title)}</b><span class="pill">${esc(d.status.replace(/_/g,' '))}</span></div>
       ${amountHtml(d)}
-      <div class="small muted">With ${esc(names[otherId]||'a neighbor')} · you are the ${roleName(myRole).toLowerCase()}${d.payment_method?` · pay by ${esc(d.payment_method==='barter'?'trade':d.payment_method)}`:''}${d.paid?' · PAID ✓':''}</div>
-      ${actions?`<div class="row" style="gap:6px;flex-wrap:wrap">${actions}</div>`:''}
+      <div class="small muted">With ${esc(names[otherId]||'a neighbor')} · you are the ${roleName(myRole).toLowerCase()}${d.payment_method?` · pay by ${esc(d.payment_method==='barter'?'trade':d.payment_method)}`:''}${d.paid?' · PAID ✓':''} · ${new Date(d.created_at).toLocaleDateString()}</div>
+      ${tradeHtml}
     </div>`;
   }).join('');
-  box.querySelectorAll('[data-deal-act]').forEach(b=>b.addEventListener('click', async ()=>{
-    const deal = deals.find(d=>d.id===b.dataset.id);
-    const act = b.dataset.dealAct;
-    if(act!=='view-trade' && act!=='set-amount') busy(b); else b.disabled = true;
-    try{
-      if(act==='delivery-step' || act==='delivery-map'){ return; }
-      else if(act==='view-trade'){
-        const overlay=document.createElement('div'); overlay.className='ad-gate-overlay';
-        overlay.innerHTML=`<div class="ad-gate-card" style="text-align:left">
-          <h2 style="margin-top:0">🤝 Trade offer</h2>
-          <p class="small muted">${esc(deal.title)} · with ${esc(names[deal.party_a===myId?deal.party_b:deal.party_a]||'a neighbor')}</p>
-          <p>${esc(deal.trade_offer)}</p>
-          <button class="btn primary" data-close>Close</button></div>`;
-        document.body.appendChild(overlay); wireMoneyInputs(overlay);
-        overlay.querySelector('[data-close]').onclick=()=>overlay.remove();
-        overlay.addEventListener('click',e=>{ if(e.target===overlay) overlay.remove(); });
-        b.disabled=false; return;
-      }
-      else if(act==='set-amount'){ const ok=await setDealAmount(deal); if(ok) await renderMyDeals(root, myId, onChanged); else b.disabled=false; return; }
-      else if(act==='pay'){ await startCardPayment(deal.id); return; }
-      else if(act==='accept'){
-        if(deal.kind==='delivery'){
-          const {data:claimed} = await supabase.rpc('claim_delivery',{p_deal:deal.id});
-          if(!claimed) alert('Another driver already took this delivery.');
-        } else {
-          await supabase.from('deals').update({status:'active'}).eq('id', deal.id);
-        }
-      }
-      else if(act==='decline' || act==='cancel') await supabase.from('deals').update({status:'cancelled'}).eq('id', deal.id);
-      else if(act==='finish') await supabase.from('deals').update({status:'awaiting_confirmation', finished_by:myId}).eq('id', deal.id);
-      else if(act==='confirm'){
-        await supabase.from('deals').update({status:'completed'}).eq('id', deal.id);
-        deal.status = 'completed';
-        await promptRating(deal, myId);
-      }
-      else if(act==='rate') await promptRating(deal, myId);
-      else if(act==='skip-rate'){
-        // Record a skip by hiding locally; rating stays available via Rate until used.
-        b.closest('.card').querySelector('[data-deal-act=rate]').remove(); b.remove(); return;
-      }
-      await renderMyDeals(root, myId, onChanged);
-      if(onChanged) onChanged();
-    }catch(err){ alert(err.message); busy(b,false); }
-  }));
-  wireDeliveryButtons(box, deals, root, myId, onChanged);
+  checkPendingRatings(myId);
 }
 
 export async function renderActivity(root, myId, onChanged){
   const box=root.querySelector('#activityInbox'); if(!box) return;
-  const [{data:deals},{data:reqs},{data:apps},{data:ratings}] = await Promise.all([
-    supabase.from('deals').select('*').or(`party_a.eq.${myId},party_b.eq.${myId}`).in('status',['requested','active','awaiting_confirmation']).order('created_at',{ascending:false}),
-    supabase.from('contact_requests').select('id,requester_id').eq('target_id',myId).eq('status','pending'),
-    supabase.from('job_applications').select('*, jobs!inner(id,title,owner_id)').in('stage',['applied','proceed','interview_sent','interview_accepted','hire_sent']),
-    supabase.from('ratings').select('deal_id').eq('rater_id',myId)
+  // v117: Activity is a log, not an inbox. No action buttons here —
+  // anything needing a tap is on Neighbors, top, with the spinning border.
+  const [{data:deals},{data:contacts},{data:apps},{data:myPosts}] = await Promise.all([
+    supabase.from('deals').select('*').or(`party_a.eq.${myId},party_b.eq.${myId}`)
+      .order('created_at',{ascending:false}).limit(50),
+    supabase.from('contact_requests').select('*')
+      .or(`requester_id.eq.${myId},target_id.eq.${myId}`).order('created_at',{ascending:false}).limit(30),
+    supabase.from('job_applications').select('*, jobs!inner(id,title,owner_id)')
+      .order('created_at',{ascending:false}).limit(50),
+    supabase.from('posts').select('id,body').eq('author_id',myId).limit(100)
   ]);
+  let comments=[];
+  if(myPosts && myPosts.length){
+    const r=await supabase.from('post_comments').select('*')
+      .in('post_id', myPosts.map(p=>p.id)).neq('author_id',myId)
+      .order('created_at',{ascending:false}).limit(50);
+    comments=r.data||[]; // table may not exist until v117 SQL runs
+  }
   const myApps=(apps||[]).filter(a=>a.jobs.owner_id===myId||a.applicant_id===myId);
-  const ids=[...new Set([...(deals||[]).map(d=>d.party_a===myId?d.party_b:d.party_a),
-    ...(reqs||[]).map(r=>r.requester_id),
-    ...myApps.map(a=>a.jobs.owner_id===myId?a.applicant_id:a.jobs.owner_id)])];
+  const ids=[...new Set([
+    ...(deals||[]).map(d=>d.party_a===myId?d.party_b:d.party_a),
+    ...(contacts||[]).map(c=>c.requester_id===myId?c.target_id:c.requester_id),
+    ...myApps.map(a=>a.jobs.owner_id===myId?a.applicant_id:a.jobs.owner_id),
+    ...comments.map(c=>c.author_id)])];
   const {data:profs}=ids.length?await supabase.from('profiles').select('id,display_name').in('id',ids):{data:[]};
   const names={}; (profs||[]).forEach(p=>names[p.id]=p.display_name);
-  const rated=new Set((ratings||[]).map(r=>r.deal_id));
-  const kindClass={sale:'kind-sale',service:'kind-service',delivery:'kind-delivery',job:'kind-job'};
-  let html='';
-  html+=(reqs||[]).map(r=>`<div class="card stack kind-contact" style="gap:6px" data-inbox-contact="${r.id}">
-    <b>Share contact?</b><div class="small muted">${esc(names[r.requester_id]||'A neighbor')}</div>
-    <div data-inbox-opts hidden>
-      <label class="row small"><input type="checkbox" data-share-phone checked> Phone</label>
-      <label class="row small"><input type="checkbox" data-share-email checked> Email</label>
-      <div class="row small" style="gap:10px">
-        <label class="row"><input type="radio" name="inbox-addr-${r.id}" value="" checked> None</label>
-        <label class="row"><input type="radio" name="inbox-addr-${r.id}" value="approximate"> Approx.</label>
-        <label class="row"><input type="radio" name="inbox-addr-${r.id}" value="precise"> Precise</label>
-      </div>
-      <button class="btn sm primary" data-inbox-share>Share selected</button>
-    </div>
-    <div class="row" style="gap:6px"><button class="btn sm" data-inbox-ignore>Ignore</button><button class="btn sm primary" data-inbox-share-toggle>Share</button></div>
-  </div>`).join('');
-  html+=myApps.map(a=>{
+  const postBody={}; (myPosts||[]).forEach(p=>postBody[p.id]=p.body);
+  const entries=[]; // {when, line, details}
+  const money=d=>d.amount_cents?fmtMoney(d.amount_cents/100):'';
+  (deals||[]).forEach(d=>{
+    const other=names[d.party_a===myId?d.party_b:d.party_a]||'a neighbor';
+    const myRole=d.party_a===myId?d.role_a:d.role_b;
+    const payer=PAYER_ROLES.includes(myRole);
+    let line=null;
+    if(d.status==='completed')
+      line = d.paid && !payer ? `💳 Payment received ${money(d)} — ${d.title}`
+        : payer ? `You purchased ${d.title}${money(d)?' for '+money(d):''}`
+        : `Finished: ${d.title}${money(d)?' — '+money(d):''}`;
+    else if(d.status==='cancelled') line=`Cancelled: ${d.title}`;
+    else if(d.status==='awaiting_confirmation') line=`Waiting on confirmation: ${d.title} with ${other}`;
+    else if(d.status==='active') line=`In progress: ${d.title} with ${other}`;
+    else if(d.status==='requested') line = d.party_a===myId
+      ? `Request sent: ${d.title} to ${other}` : `New request: ${d.title} from ${other}`;
+    if(line) entries.push({when:d.created_at, line,
+      details:`${d.title} · with ${other} · you are the ${roleName(myRole).toLowerCase()}${money(d)?' · '+money(d):''} · pay by ${d.payment_method==='barter'?'trade':(d.payment_method||'')}${d.paid?' · PAID ✓':''} · ${d.status.replace(/_/g,' ')}`});
+  });
+  (contacts||[]).forEach(c=>{
+    const other=names[c.requester_id===myId?c.target_id:c.requester_id]||'a neighbor';
+    let line=null;
+    if(c.status==='accepted') line = c.requester_id===myId
+      ? `${other} shared contact info with you` : `You shared contact info with ${other}`;
+    else if(c.status==='pending' && c.target_id===myId) line=`${other} asked for your contact info`;
+    else if(c.status==='pending') line=`Contact request sent to ${other}`;
+    if(line) entries.push({when:c.shared_at||c.created_at, line,
+      details: c.status==='accepted' ? 'Shared contact info expires after 5 hours.' : 'Answer on the Neighbors tab.'});
+  });
+  myApps.forEach(a=>{
     const employer=a.jobs.owner_id===myId;
-    const other=employer?a.applicant_id:a.jobs.owner_id;
-    let btns='';
-    if(employer && (!a.stage||a.stage==='applied')) btns=`<button class="btn sm primary" data-inbox-job="proceed" data-id="${a.id}">Proceed</button> <button class="btn sm" data-inbox-job="ignore" data-id="${a.id}">Ignore</button>`;
-    else if(!employer && (a.stage==='interview_sent'||a.stage==='hire_sent')) btns=`<button class="btn sm" data-inbox-job="reject" data-id="${a.id}">Reject</button> <button class="btn sm primary" data-inbox-job="accept" data-id="${a.id}" data-stage="${a.stage}">Accept</button>`;
-    else btns=`<span class="pill">${esc((a.stage||'applied').replace(/_/g,' '))}</span>`;
-    const info=a.stage==='hire_sent'?(a.hire_info||{}):(a.interview||{});
-    const detail=[info.location,info.phone,info.when?new Date(info.when).toLocaleString():'',info.bring?'Bring: '+info.bring:'',info.wear?'Wear: '+info.wear:'',info.details||'',employer?(a.message||''):''].filter(Boolean).join(' · ');
-    return `<div class="card stack kind-jobapp" style="gap:6px"><b>💼 ${esc(a.jobs.title)}</b>
-      <div class="small muted">${esc(names[other]||'A neighbor')} · ${employer?'applied':'application update'}</div>
-      ${detail?`<div class="small">${esc(detail)}</div>`:''}
-      <div class="row" style="gap:6px;flex-wrap:wrap">${btns}</div></div>`;
-  }).join('');
-  html+=(deals||[]).map(d=>{
-    const other=d.party_a===myId?d.party_b:d.party_a;
-    const actions=dealActionsHtml(d,myId,names[other],rated);
-    return `<div class="card stack ${kindClass[d.kind]||''}" style="gap:6px" data-deal-prompt>
-      <b>${esc(d.title)}</b>
-      ${amountHtml(d)}
-      <div class="small muted">${esc(names[other]||'A neighbor')} · ${esc(d.status.replace(/_/g,' '))} · pay by ${esc(d.payment_method==='barter'?'trade':(d.payment_method||''))}</div>
-      ${actions?`<div class="row" style="gap:6px;flex-wrap:wrap">${actions}</div>`:''}</div>`;
-  }).join('');
-  box.innerHTML=html||'<p class="small muted">Nothing waiting.</p>';
-  const rerender=async()=>{ await renderActivity(root,myId,onChanged); if(onChanged) onChanged(); };
-  wireDealActions(box, deals||[], myId, names, rerender);
-  box.querySelectorAll('[data-inbox-contact]').forEach(card=>{
-    const id=card.dataset.inboxContact;
-    card.querySelector('[data-inbox-ignore]').onclick=async e=>{ busy(e.currentTarget); await supabase.rpc('respond_contact_request',{p_id:id,p_accept:false}); rerender(); };
-    card.querySelector('[data-inbox-share-toggle]').onclick=()=>{ const o=card.querySelector('[data-inbox-opts]'); o.hidden=!o.hidden; };
-    card.querySelector('[data-inbox-share]').onclick=async e=>{
-      busy(e.currentTarget);
-      await supabase.rpc('respond_contact_request',{p_id:id,p_accept:true,
-        p_phone:card.querySelector('[data-share-phone]').checked,
-        p_email:card.querySelector('[data-share-email]').checked,
-        p_address:card.querySelector(`input[name="inbox-addr-${id}"]:checked`).value||null});
-      rerender();
-    };
+    const other=names[employer?a.applicant_id:a.jobs.owner_id]||'a neighbor';
+    const stage=a.stage||'applied';
+    let line=null;
+    if(employer && stage==='applied') line=`${other} applied: ${a.jobs.title}`;
+    else if(!employer && stage==='proceed') line=`${other} is reviewing your application: ${a.jobs.title}`;
+    else if(!employer && stage==='interview_sent') line=`${other} approved you for an interview: ${a.jobs.title}`;
+    else if(!employer && stage==='hire_sent') line=`You were hired: ${a.jobs.title}`;
+    else if(employer && stage==='interview_accepted') line=`${other} accepted the interview: ${a.jobs.title}`;
+    else if(employer && stage==='hired') line=`${other} accepted the job: ${a.jobs.title}`;
+    else if(stage==='closed') line=`Application closed: ${a.jobs.title}`;
+    if(!line) return;
+    const info=stage==='hire_sent'||stage==='hired'?(a.hire_info||{}):(a.interview||{});
+    const details=[a.jobs.title, 'with '+other,
+      info.location?'📍 '+info.location:'', info.phone?'📞 '+info.phone:'',
+      info.when?'🗓 '+new Date(info.when).toLocaleString():'',
+      info.bring?'Bring: '+info.bring:'', info.wear?'Wear: '+info.wear:'',
+      info.details||'', employer?(a.message||''):''].filter(Boolean).join(' · ');
+    entries.push({when:a.created_at, line, details});
   });
-  box.querySelectorAll('[data-inbox-job]').forEach(b=>b.onclick=async()=>{
-    busy(b);
-    const act=b.dataset.inboxJob, id=b.dataset.id;
-    const patch = act==='proceed' ? {stage:'proceed'}
-      : (act==='ignore'||act==='reject') ? {stage:'closed',status:'declined'}
-      : {stage:b.dataset.stage==='hire_sent'?'hired':'interview_accepted'};
-    const {data,error}=await supabase.from('job_applications').update(patch).eq('id',id).select('id');
-    if(error){ alert(error.message); busy(b,false); return; }
-    if(!data||!data.length){ alert('Could not update that application.'); busy(b,false); return; }
-    rerender();
+  comments.forEach(c=>{
+    const other=names[c.author_id]||'A neighbor';
+    entries.push({when:c.created_at,
+      line:`💬 ${other} replied to your post: ${c.body}`,
+      details:`"${c.body}" — on your post: "${(postBody[c.post_id]||'').slice(0,140)}"`});
   });
+  entries.sort((a,b)=>new Date(b.when)-new Date(a.when));
+  box.innerHTML = entries.length ? entries.slice(0,60).map(e=>`
+    <details class="card" style="padding:8px 12px">
+      <summary style="cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(e.line)}</summary>
+      <div class="small muted" style="margin-top:6px">${new Date(e.when).toLocaleString()}</div>
+      <div class="small" style="margin-top:2px">${esc(e.details)}</div>
+    </details>`).join('')
+    : '<p class="small muted">Nothing yet.</p>';
 }
 
 // Payment choice: card is the default. Buyer/client covers the card fee
@@ -372,21 +379,21 @@ function wireDeliveryButtons(box, deals, root, myId, onChanged){
     const deal=deals.find(d=>d.id===btn.dataset.deliveryStep);
     const seq=DELIVERY_STEPS[deal.payment_method]||DELIVERY_STEPS.card;
     if(deal.payment_method==='card' && deal.amount_cents && !deal.paid){ alert('Waiting for card payment first.'); return; }
-    const idx=Math.max(0, seq.indexOf(deal.delivery_step||seq[0]));
+    const idx=Math.max(0, seq.indexOf(normStep(deal)));
     busy(btn);
     if(idx>=seq.length-1){
       await supabase.from('deals').update({status:'awaiting_confirmation',finished_by:myId,delivery_step:'done'}).eq('id',deal.id);
     } else {
       await supabase.from('deals').update({delivery_step:seq[idx+1]}).eq('id',deal.id);
     }
-    if(root) await renderMyDeals(root,myId,onChanged); else if(onChanged) await onChanged();
+    if(onChanged) await onChanged();
   });
   box.querySelectorAll('[data-delivery-map]').forEach(btn=>btn.onclick=async e=>{
     e.stopPropagation();
     busy(btn);
     const deal=deals.find(d=>d.id===btn.dataset.deliveryMap);
     const step=deal?.delivery_step||'';
-    const toPickup = step.includes('pickup') || step==='picked_up';
+    const toPickup = ['depart_pickup','arrive_pickup','picked_up','got_payment','depart_buyer','arrive_buyer'].includes(step);
     let addr=null;
     if(toPickup){
       const {data} = await supabase.rpc('get_delivery_pickup',{p_deal:btn.dataset.deliveryMap});
@@ -429,13 +436,22 @@ export function wireDealActions(container, deals, myId, names, rerender){
         if(cancelErr) throw cancelErr;
         if(!cancelled || !cancelled.length) throw new Error('Could not cancel that deal.');
       }
-      else if(act==='finish') await supabase.from('deals').update({status:'awaiting_confirmation', finished_by:myId}).eq('id', deal.id);
+      else if(act==='finish'){
+        const myRole=deal.party_a===myId?deal.role_a:deal.role_b;
+        if(PAYER_ROLES.includes(myRole)){
+          // Payer already paid / hands over cash or trade: done, no second confirm.
+          await supabase.from('deals').update({status:'completed', finished_by:myId}).eq('id', deal.id);
+          deal.status='completed'; await promptRating(deal, myId);
+        } else {
+          await supabase.from('deals').update({status:'awaiting_confirmation', finished_by:myId}).eq('id', deal.id);
+        }
+      }
       else if(act==='confirm'){
         await supabase.from('deals').update({status:'completed'}).eq('id', deal.id);
         deal.status='completed'; await promptRating(deal, myId);
       }
       else if(act==='rate') await promptRating(deal, myId);
-      else if(act==='skip-rate'){ b.closest('[data-deal-prompt]')?.remove(); return; }
+      else if(act==='skip-rate'){ try{localStorage.setItem(rateSkipKey(deal.id),'1');}catch(e){} b.closest('[data-deal-prompt]')?.remove(); return; }
       if(rerender) await rerender();
     }catch(err){ alert(err.message); busy(b,false); }
   }));

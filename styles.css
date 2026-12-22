@@ -146,7 +146,7 @@ input,select,textarea{font-size:16px}
 
 .kind-sale{border:2px solid transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,conic-gradient(from var(--req-angle),transparent 0 70%,#ec4899 85%,transparent 100%) border-box;animation:req-spin 2.5s linear infinite}
 
-.kind-job{border:2px solid transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,conic-gradient(from var(--req-angle),transparent 0 70%,#a855f7 85%,transparent 100%) border-box;animation:req-spin 2.5s linear infinite}
+.kind-job{border:2px solid transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,conic-gradient(from var(--req-angle),transparent 0 70%,#f97316 85%,transparent 100%) border-box;animation:req-spin 2.5s linear infinite}
 
 .kind-contact{border:2px solid transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,conic-gradient(from var(--req-angle),transparent 0 70%,var(--accent) 85%,transparent 100%) border-box;animation:req-spin 2.5s linear infinite}
 
