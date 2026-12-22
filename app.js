@@ -1,6 +1,6 @@
 import { supabase } from './supabaseClient.js';
-import { getSession, getMyProfile, authGateHtml, wireAuthForm, dotsHtml } from './auth.js';
-import { setupFormHtml, profileEditHtml, wireSetupForm, wireProfileEdit } from './profile.js';
+import { getSession, getMyProfile, authGateHtml, wireAuthForm, dotsHtml, wireGuestBlocks } from './auth.js';
+import { setupFormHtml, guestSetupFormHtml, profileEditHtml, wireSetupForm, wireGuestSetupForm, wireProfileEdit } from './profile.js';
 import { mapViewHtml, initMap } from './map.js';
 import { marketViewHtml, renderListings, newListingFormHtml, wireNewListingForm, wireListingActions } from './market.js';
 import { boardViewHtml, renderPosts, wireBoardForm, wireBoardActions } from './board.js';
@@ -103,6 +103,12 @@ async function loadProfileAndRender(){
       if(seq !== profileLoadSeq) return;
       if(fresh === '__timeout__') throw new Error('profile load timed out');
       if(fresh && fresh.id === userId){
+        // Guest who created an account and confirmed their email:
+        // flip the flag off (keeps profile, deals and ratings).
+        if(fresh.is_guest && session && session.user && !session.user.is_anonymous && session.user.email){
+          const up = await supabase.from('profiles').update({is_guest:false}).eq('id', userId);
+          if(!up.error) fresh.is_guest = false;
+        }
         profile = fresh; profileState = 'ready';
         if(seq === profileLoadSeq) render();
         return;
@@ -157,8 +163,13 @@ function render(){
   }
   if(!profile){
     if(profileState === 'setup'){
-      app.innerHTML = setupFormHtml();
-      wireSetupForm(app, session.user.id, async ()=>{ toast('Welcome to Tightknit Exchange!'); await loadProfileAndRender(); });
+      if(session.user.is_anonymous){
+        app.innerHTML = guestSetupFormHtml();
+        wireGuestSetupForm(app, session.user.id, async ()=>{ toast('Welcome, guest!'); await loadProfileAndRender(); });
+      }else{
+        app.innerHTML = setupFormHtml();
+        wireSetupForm(app, session.user.id, async ()=>{ toast('Welcome to Tightknit Exchange!'); await loadProfileAndRender(); });
+      }
     }else if(profileState === 'error'){
       app.innerHTML = `<div class="wrap" style="padding-top:30px"><div class="card stack">
         <p>Couldn't load your profile. Check your connection and try again.</p>
@@ -272,6 +283,7 @@ function esc_label(s){ return s; }
 
 async function renderTab(){
   const content = document.getElementById('tabContent');
+  const isGuest = !!(profile && profile.is_guest);
 
   if(subview === 'new-listing'){
     content.innerHTML = backBar('Marketplace') + newListingFormHtml();
@@ -296,28 +308,35 @@ async function renderTab(){
     content.innerHTML = mapViewHtml();
     await initMap(content, profile, async ()=>{ profile = await getMyProfile(session.user.id); });
   } else if(tab === 'market'){
-    content.innerHTML = marketViewHtml();
-    content.querySelector('[data-act=new-listing]').addEventListener('click', ()=>{ subview='new-listing'; renderTab(); });
-    await renderListings(content, session.user.id, !!(profile && (profile.is_admin || profile.is_moderator)));
-    await wireListingActions(content, ()=>renderTab(), session.user.id);
+    content.innerHTML = marketViewHtml(isGuest);
+    wireGuestBlocks(content);
+    const nlBtn = content.querySelector('[data-act=new-listing]');
+    if(nlBtn) nlBtn.addEventListener('click', ()=>{ subview='new-listing'; renderTab(); });
+    await renderListings(content, session.user.id, !!(profile && (profile.is_admin || profile.is_moderator)), isGuest);
+    await wireListingActions(content, ()=>renderTab(), session.user.id, isGuest);
   } else if(tab === 'board'){
-    content.innerHTML = boardViewHtml();
-    wireBoardForm(content, session.user.id, ()=>renderTab());
-    await renderPosts(content, session.user.id, !!(profile && (profile.is_admin || profile.is_moderator)));
+    content.innerHTML = boardViewHtml(isGuest);
+    if(!isGuest) wireBoardForm(content, session.user.id, ()=>renderTab());
+    await renderPosts(content, session.user.id, !!(profile && (profile.is_admin || profile.is_moderator)), isGuest);
     wireBoardActions(content, ()=>renderTab());
   } else if(tab === 'jobs'){
-    content.innerHTML = jobsViewHtml();
-    content.querySelector('[data-act=new-job]').addEventListener('click', ()=>{ subview='new-job'; renderTab(); });
-    await renderJobs(content, session.user.id, !!(profile && (profile.is_admin || profile.is_moderator)));
+    content.innerHTML = jobsViewHtml(isGuest);
+    wireGuestBlocks(content);
+    const njBtn = content.querySelector('[data-act=new-job]');
+    if(njBtn) njBtn.addEventListener('click', ()=>{ subview='new-job'; renderTab(); });
+    await renderJobs(content, session.user.id, !!(profile && (profile.is_admin || profile.is_moderator)), isGuest);
   } else if(tab === 'alerts'){
-    content.innerHTML = alertsViewHtml();
-    content.querySelector('[data-act=new-alert]').addEventListener('click', ()=>{ subview='new-alert'; renderTab(); });
+    content.innerHTML = alertsViewHtml(isGuest);
+    wireGuestBlocks(content);
+    const naBtn = content.querySelector('[data-act=new-alert]');
+    if(naBtn) naBtn.addEventListener('click', ()=>{ subview='new-alert'; renderTab(); });
     await renderAlerts(content, session.user.id, !!(profile && (profile.is_admin || profile.is_moderator)));
     wireAlertActions(content, ()=>renderTab());
   } else if(tab === 'profile'){
     const canModerate = !!(profile.is_admin || profile.is_moderator);
-    content.innerHTML = profileEditHtml(profile) + pushHtml() + myDealsHtml() + (canModerate ? adminPanelHtml(profile) : '');
-    renderMyDeals(content, session.user.id); wirePush(content, session.user.id);
+    content.innerHTML = profileEditHtml(profile) + (isGuest?'':pushHtml()) + myDealsHtml(isGuest) + (canModerate ? adminPanelHtml(profile) : '');
+    renderMyDeals(content, session.user.id);
+    if(!isGuest) wirePush(content, session.user.id);
     if(canModerate) renderAdminPanel(content, profile);
     wireProfileEdit(content, session.user.id,
       async ()=>{ profile = await getMyProfile(session.user.id); toast('Profile saved.'); renderTab(); },

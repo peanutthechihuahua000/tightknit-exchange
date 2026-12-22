@@ -1,13 +1,13 @@
 import { supabase } from './supabaseClient.js';
-import { esc, busy, loadingHtml } from './auth.js';
+import { esc, busy, loadingHtml, guestBadgeHtml, wireGuestBlocks } from './auth.js';
 import { checkFields } from './moderation.js';
 import { reportButtonHtml, wireReportButtons } from './reports.js';
 
 export const ALERT_TYPES = ['Lost pet','Found pet','Safety','Road closure','Weather','Scam warning','Other'];
 
-export function alertsViewHtml(){
+export function alertsViewHtml(isGuest=false){
   return `<div class="wrap">
-    <div class="row between"><h1>Local alerts</h1><button class="btn primary" data-act="new-alert">+ New alert</button></div>
+    <div class="row between"><h1>Local alerts</h1><button class="btn primary" ${isGuest?'data-guest-block="post a local alert"':'data-act="new-alert"'}>+ New alert</button></div>
     <div id="alertResults" class="stack"></div>
   </div>`;
 }
@@ -20,6 +20,12 @@ export async function renderAlerts(root, myId, canModerate=false){
     .order('created_at',{ascending:false}).limit(100);
   if(error){ el.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
   if(!data.length){ el.innerHTML = '<div class="card muted">No alerts right now.</div>'; return; }
+  const guestAuthors = new Set();
+  {
+    const gr = await supabase.from('profiles').select('id,is_guest')
+      .in('id', [...new Set(data.map(a=>a.author_id))]);
+    if(!gr.error) (gr.data||[]).forEach(p=>{ if(p.is_guest) guestAuthors.add(p.id); });
+  }
   el.innerHTML = data.map(a=>{
     const author = a.profiles || {};
     return `<div class="card stack">
@@ -29,7 +35,7 @@ export async function renderAlerts(root, myId, canModerate=false){
       </div>
       <b>${esc(a.title)}</b>
       ${a.details?`<p>${esc(a.details)}</p>`:''}
-      <div class="small muted">Posted by ${esc(author.display_name||'a neighbor')} · ${new Date(a.created_at).toLocaleString()}</div>
+      <div class="small muted">Posted by ${esc(author.display_name||'a neighbor')} ${guestAuthors.has(a.author_id)?guestBadgeHtml:''} · ${new Date(a.created_at).toLocaleString()}</div>
       ${a.author_id===myId?`<div class="row">
         <button class="btn sm" data-act="toggle-resolved" data-id="${a.id}" data-resolved="${a.resolved}">${a.resolved?'Mark unresolved':'Mark resolved'}</button>
         <button class="btn sm danger" data-act="delete-alert" data-id="${a.id}">Delete</button>
@@ -74,6 +80,7 @@ export function wireNewAlertForm(root, userId, onDone){
 
 export function wireAlertActions(root, onChanged){
   wireReportButtons(root);
+  wireGuestBlocks(root);
   root.querySelectorAll('[data-act=toggle-resolved]').forEach(b=>b.addEventListener('click', async ()=>{
     busy(b);
     await supabase.from('alerts').update({resolved: b.dataset.resolved!=='true'}).eq('id', b.dataset.id);

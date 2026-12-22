@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient.js';
-import { esc, busy, loadingHtml, dotsHtml } from './auth.js';
+import { esc, busy, loadingHtml, dotsHtml, guestBadgeHtml, wireGuestBlocks } from './auth.js';
 import { checkFields } from './moderation.js';
 import { reportButtonHtml, wireReportButtons } from './reports.js';
 import { getContacts } from './contacts.js';
@@ -7,15 +7,15 @@ import { wireDealButtons, wireMoneyInputs, parseMoney, fmtMoney } from './deals.
 
 export const JOB_CATEGORIES = ['General labor','Delivery & driving','Childcare','Pet care','Yard & outdoor','Cleaning','Repair & handy','Tutoring','Moving & hauling','Other'];
 
-export function jobsViewHtml(){
+export function jobsViewHtml(isGuest=false){
   return `<div class="wrap">
-    <div class="row between"><h1>Job board</h1><button class="btn primary" data-act="new-job">+ Post a job</button></div>
+    <div class="row between"><h1>Job board</h1><button class="btn primary" ${isGuest?'data-guest-block="post a job and hire"':'data-act="new-job"'}>+ Post a job</button></div>
     <div class="row" style="gap:6px;margin:8px 0"><input id="jobSearch" placeholder="Search" style="flex:1"><select id="jobCategory"><option value="">All</option>${JOB_CATEGORIES.map(c=>`<option>${c}</option>`).join('')}</select></div>
     <div id="jobResults" class="stack"></div>
   </div>`;
 }
 
-export async function renderJobs(root, myId, canModerate=false){
+export async function renderJobs(root, myId, canModerate=false, isGuest=false){
   const el = root.querySelector('#jobResults');
   el.innerHTML = loadingHtml;
 
@@ -29,6 +29,12 @@ export async function renderJobs(root, myId, canModerate=false){
   const myAppByJob = {};
   (myApps||[]).forEach(a=>{ myAppByJob[a.job_id] = a; });
   const contacts = await getContacts(jobs.map(j=>j.owner_id));
+  const guestOwners = new Set();
+  {
+    const gr = await supabase.from('profiles').select('id,is_guest')
+      .in('id', [...new Set(jobs.map(j=>j.owner_id))]);
+    if(!gr.error) (gr.data||[]).forEach(p=>{ if(p.is_guest) guestOwners.add(p.id); });
+  }
 
   el.innerHTML = jobs.map(j=>{
     const owner = { ...(j.profiles || {}), ...(contacts[j.owner_id] || {}) };
@@ -58,7 +64,9 @@ export async function renderJobs(root, myId, canModerate=false){
         applySection = `<div class="row"><span class="pill">Applied — waiting to hear back</span><button class="btn sm" data-act="job-withdraw" data-id="${j.id}" data-appid="${myApp.id}">Withdraw</button></div>`;
       }
     } else if(!j.filled){
-      applySection = `<button class="btn sm primary" data-act="job-apply" data-id="${j.id}">Apply</button>`;
+      applySection = isGuest
+        ? `<button class="btn sm primary" data-guest-block="apply for jobs">Apply</button>`
+        : `<button class="btn sm primary" data-act="job-apply" data-id="${j.id}">Apply</button>`;
     }
     return `<div data-filter-card data-category="${esc(j.category)}" data-search="${esc((j.title+' '+j.category+' '+j.description+' '+(j.pay||'')+' '+(owner.display_name||'')).toLowerCase())}" class="card stack">
       <div class="row between">
@@ -68,7 +76,7 @@ export async function renderJobs(root, myId, canModerate=false){
       <b>${esc(j.title)}</b>
       ${j.pay?`<div style="color:#16a34a;font-weight:800;font-size:28px;line-height:1.2">${esc(j.pay)}</div>`:''}
       <p>${esc(j.description)}</p>
-      <div class="small muted">Posted by ${esc(owner.display_name||'a neighbor')} · ${new Date(j.created_at).toLocaleDateString()}</div>
+      <div class="small muted">Posted by ${esc(owner.display_name||'a neighbor')} ${guestOwners.has(j.owner_id)?guestBadgeHtml:''} · ${new Date(j.created_at).toLocaleDateString()}</div>
       ${applySection}
       ${!isOwner?`<div class="row">${reportButtonHtml('job', j.id)}${canModerate?`<button class="btn sm danger" data-act="job-delete" data-id="${j.id}">Remove (admin)</button>`:''}</div>`:''}
     </div>`;
@@ -84,7 +92,8 @@ export async function renderJobs(root, myId, canModerate=false){
   root.querySelector('#jobSearch')?.addEventListener('input',applyFilter);
   root.querySelector('#jobCategory')?.addEventListener('change',applyFilter);
   wireReportButtons(root);
-  wireDealButtons(root, myId);
+  wireGuestBlocks(root);
+  wireDealButtons(root, myId, null, isGuest);
   root.querySelectorAll('[data-act=job-toggle-applicants]').forEach(b=>b.addEventListener('click', async ()=>{
     const box = root.querySelector(`#applicants-${b.dataset.id}`);
     box.hidden = !box.hidden;
@@ -92,7 +101,7 @@ export async function renderJobs(root, myId, canModerate=false){
   }));
   root.querySelectorAll('[data-act=job-toggle-filled]').forEach(b=>b.addEventListener('click', async ()=>{
     await supabase.from('jobs').update({filled: b.dataset.filled !== 'true'}).eq('id', b.dataset.id);
-    renderJobs(root, myId, canModerate);
+    renderJobs(root, myId, canModerate, isGuest);
   }));
   root.querySelectorAll('[data-act=job-delete]').forEach(b=>b.addEventListener('click', async ()=>{
     if(b.dataset.armed!=='1'){ b.dataset.armed='1'; b.textContent='Tap again to delete'; setTimeout(()=>{ b.dataset.armed=''; b.textContent='Delete'; },4000); return; }
@@ -100,18 +109,18 @@ export async function renderJobs(root, myId, canModerate=false){
     const {data, error} = await supabase.from('jobs').delete().eq('id', b.dataset.id).select('id');
     if(error){ alert(error.message); busy(b,false); b.dataset.armed=''; b.textContent='Delete'; return; }
     if(!data || !data.length){ alert('Could not delete that job post.'); busy(b,false); b.dataset.armed=''; b.textContent='Delete'; return; }
-    renderJobs(root, myId, canModerate);
+    renderJobs(root, myId, canModerate, isGuest);
   }));
   root.querySelectorAll('[data-act=job-apply]').forEach(b=>b.addEventListener('click', async ()=>{
     const app = await applicationForm(myId);
     if(!app) return;
     const {error} = await supabase.from('job_applications').insert({job_id:b.dataset.id, applicant_id:myId, status:'pending', stage:'applied', ...app});
     if(error){ alert(error.message); return; }
-    renderJobs(root, myId, canModerate);
+    renderJobs(root, myId, canModerate, isGuest);
   }));
   root.querySelectorAll('[data-act=job-withdraw]').forEach(b=>b.addEventListener('click', async ()=>{
     await supabase.from('job_applications').update({status:'withdrawn'}).eq('id', b.dataset.appid);
-    renderJobs(root, myId, canModerate);
+    renderJobs(root, myId, canModerate, isGuest);
   }));
 }
 

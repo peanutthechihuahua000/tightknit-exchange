@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient.js';
-import { esc } from './auth.js';
+import { esc, guestBadgeHtml } from './auth.js';
 
 // Admin / moderator panel, shown on the Me tab for admins and moderators.
 //
@@ -38,6 +38,7 @@ function memberStatus(m) {
   if (m.banned) return '<span class="pill alert">Banned</span>';
   if (m.suspended_until && new Date(m.suspended_until) > new Date())
     return `<span class="pill alert">Suspended until ${new Date(m.suspended_until).toLocaleDateString()}</span>`;
+  if (m.is_guest) return guestBadgeHtml;
   if (m.is_admin) return '<span class="pill green">Admin (owner)</span>';
   if (m.is_moderator) return '<span class="pill green">Moderator</span>';
   return '<span class="pill">Member</span>';
@@ -49,13 +50,18 @@ export async function renderAdminPanel(root, me) {
   const actionsEl = root.querySelector('#adminActions');
   if (!reportsEl) return;
 
-  const [{ data: reports, error: rErr }, { data: members, error: mErr }, { data: actions }] = await Promise.all([
+  const memberCols = 'id,username,display_name,about,avatar_url,neighborhood,city,state,professions,delivery_driver,price_from,show_pin,radius_miles,is_admin,is_moderator,banned,suspended_until,created_at';
+  const [{ data: reports, error: rErr }, membersRes, { data: actions }] = await Promise.all([
     supabase.from('reports').select('*').eq('resolved', false).order('created_at', { ascending: false }).limit(50),
-    supabase.from('profiles')
-      .select('id,username,display_name,about,avatar_url,neighborhood,city,state,professions,delivery_driver,price_from,show_pin,radius_miles,is_admin,is_moderator,banned,suspended_until,created_at')
-      .order('created_at', { ascending: true }).limit(1000),
+    // is_guest arrives with v118 SQL; fall back so the panel never breaks.
+    supabase.from('profiles').select(memberCols + ',is_guest')
+      .order('created_at', { ascending: true }).limit(1000)
+      .then(r => r.error
+        ? supabase.from('profiles').select(memberCols).order('created_at', { ascending: true }).limit(1000)
+        : r),
     supabase.from('moderation_actions').select('*').order('created_at', { ascending: false }).limit(20)
   ]);
+  const members = membersRes.data, mErr = membersRes.error;
 
   if (rErr || mErr) {
     reportsEl.innerHTML = '<div class="card err">Admin tables not found yet — run schema-update-safety.txt in Supabase first.</div>';
@@ -94,10 +100,11 @@ export async function renderAdminPanel(root, me) {
     const q = (filterText || '').trim().toLowerCase();
     const visible = (members || []).filter(m => !q || [
       m.display_name, m.username, m.email, m.phone, m.city, m.state,
-      m.neighborhood, m.about,
+      m.neighborhood, m.about, m.is_guest ? 'guest' : '',
       (m.professions || []).map(x => x.profession).join(' ')
     ].join(' ').toLowerCase().includes(q));
-    membersEl.innerHTML = `<p class="small muted">${visible.length} of ${(members || []).length} member${(members || []).length === 1 ? '' : 's'}</p>` +
+    const guestCount = (members || []).filter(m => m.is_guest).length;
+    membersEl.innerHTML = `<p class="small muted">${visible.length} of ${(members || []).length} member${(members || []).length === 1 ? '' : 's'}${guestCount ? ` · ${guestCount} guest${guestCount === 1 ? '' : 's'} (search "guest" to see only guests)` : ''}</p>` +
       (visible.length ? visible.map(m => {
     const isSelf = m.id === me.id;
     const suspended = m.suspended_until && new Date(m.suspended_until) > new Date();
@@ -111,7 +118,7 @@ export async function renderAdminPanel(root, me) {
         buttons.push(m.banned
           ? `<button class="btn sm" data-admin="unban" data-id="${m.id}">Unban</button>`
           : `<button class="btn sm danger" data-admin="ban" data-id="${m.id}">Ban</button>`);
-        buttons.push(m.is_moderator
+        if (!m.is_guest) buttons.push(m.is_moderator
           ? `<button class="btn sm" data-admin="demote" data-id="${m.id}">Remove moderator</button>`
           : `<button class="btn sm" data-admin="promote" data-id="${m.id}">Make moderator</button>`);
       }

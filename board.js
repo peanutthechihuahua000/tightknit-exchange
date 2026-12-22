@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient.js';
-import { esc, busy, loadingHtml } from './auth.js';
+import { esc, busy, loadingHtml, guestBadgeHtml } from './auth.js';
 import { checkContent } from './moderation.js';
 import { reportButtonHtml, wireReportButtons } from './reports.js';
 import { showAdGate } from './ads.js';
@@ -7,10 +7,11 @@ import { showAdGate } from './ads.js';
 const FREE_PHOTOS = 5;
 const MAX_PHOTOS = 10;
 
-export function boardViewHtml(){
+export function boardViewHtml(isGuest=false){
   return `<div class="wrap">
     <h1>Community board</h1>
-    <form class="card stack" data-form="new-post" novalidate>
+    ${isGuest?`<div class="card stack"><b>Guests can read the board.</b><span class="small muted">Create a free account in the Me tab to post and reply.</span></div>`:''}
+    <form class="card stack" data-form="new-post" novalidate ${isGuest?'hidden':''}>
       <textarea name="body" maxlength="500" placeholder="Share something with your neighbors..." required></textarea>
       <label class="f">Photos<input id="postPhotoFiles" type="file" accept="image/*" multiple></label>
       <div class="err"></div>
@@ -20,7 +21,7 @@ export function boardViewHtml(){
   </div>`;
 }
 
-export async function renderPosts(root, myId, canModerate=false){
+export async function renderPosts(root, myId, canModerate=false, isGuest=false){
   const el = root.querySelector('#postResults');
   el.innerHTML = loadingHtml;
   const {data, error} = await supabase.from('posts').select('*, profiles!posts_author_id_fkey(display_name)').order('created_at',{ascending:false}).limit(100);
@@ -34,23 +35,29 @@ export async function renderPosts(root, myId, canModerate=false){
   const cIds=[...new Set(comments.map(c=>c.author_id))];
   const {data:cProfs}=cIds.length?await supabase.from('profiles').select('id,display_name').in('id',cIds):{data:[]};
   const cNames={}; (cProfs||[]).forEach(p=>cNames[p.id]=p.display_name);
+  const guestAuthors = new Set();
+  {
+    const ids=[...new Set([...data.map(p=>p.author_id), ...cIds])];
+    const gr = await supabase.from('profiles').select('id,is_guest').in('id', ids);
+    if(!gr.error) (gr.data||[]).forEach(p=>{ if(p.is_guest) guestAuthors.add(p.id); });
+  }
   const byPost={}; comments.forEach(c=>(byPost[c.post_id]=byPost[c.post_id]||[]).push(c));
   el.innerHTML = data.map(p=>`<div class="card stack">
-    <div class="small muted">${esc(p.profiles?p.profiles.display_name:'A neighbor')} · ${new Date(p.created_at).toLocaleString()}</div>
+    <div class="small muted">${esc(p.profiles?p.profiles.display_name:'A neighbor')} ${guestAuthors.has(p.author_id)?guestBadgeHtml:''} · ${new Date(p.created_at).toLocaleString()}</div>
     <div>${esc(p.body)}</div>
     ${(p.photos && p.photos.length) ? `<div class="photo-grid">${p.photos.map(ph=>`<img src="${esc(ph)}">`).join('')}</div>` : ''}
     ${p.author_id===myId?`<div class="row"><button class="btn sm danger" data-act="delete-post" data-id="${p.id}">Delete</button></div>`
       :`<div class="row">${reportButtonHtml('post', p.id)}${canModerate?`<button class="btn sm danger" data-act="delete-post" data-id="${p.id}">Remove (admin)</button>`:''}</div>`}
     <div class="stack" style="gap:6px;border-top:1px solid var(--border,#ddd);padding-top:8px">
       ${(byPost[p.id]||[]).map(c=>`<div class="small">
-        <b>${esc(cNames[c.author_id]||'A neighbor')}</b> <span class="muted">${new Date(c.created_at).toLocaleString()}</span>
+        <b>${esc(cNames[c.author_id]||'A neighbor')}</b> ${guestAuthors.has(c.author_id)?guestBadgeHtml:''} <span class="muted">${new Date(c.created_at).toLocaleString()}</span>
         <div>${esc(c.body)}</div>
         ${(c.author_id===myId||canModerate)?`<button class="btn sm danger" data-act="delete-comment" data-id="${c.id}">Delete</button>`:''}
       </div>`).join('')}
-      <form data-comment-form="${p.id}" class="row" style="gap:6px">
+      ${isGuest?'':`<form data-comment-form="${p.id}" class="row" style="gap:6px">
         <input name="body" maxlength="500" placeholder="Reply..." style="flex:1" required>
         <button class="btn sm primary" type="submit">Reply</button>
-      </form>
+      </form>`}
       <div class="err" data-comment-err="${p.id}"></div>
     </div>
   </div>`).join('');

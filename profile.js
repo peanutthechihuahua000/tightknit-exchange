@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient.js';
-import { esc, busy } from './auth.js';
+import { esc, busy, guestBadgeHtml } from './auth.js';
 import { checkFields } from './moderation.js';
 import { wireMoneyInputs, parseMoney, fmtMoney } from './deals.js';
 import { holidayToggleHtml, wireHolidayToggle } from './holiday.js';
@@ -20,9 +20,77 @@ export function setupFormHtml(){
   </form></div>`;
 }
 
+// v118: quick guest profile - display name + ZIP only, username auto.
+export function guestSetupFormHtml(){
+  return `<div class="wrap" style="padding-top:30px">
+  <h1>Continue as guest</h1>
+  <p class="muted small">Guests can browse, and buy or receive services with cash or Trade. Selling, posting and card payments need a free account - you can create one anytime in the Me tab and keep your deals.</p>
+  <form class="card stack" data-form="guest-setup" novalidate>
+    <label class="f">Display name<input name="display_name" maxlength="40" required></label>
+    <label class="f">ZIP<input name="zip" maxlength="10" inputmode="numeric" placeholder="ZIP"></label>
+    <label class="row small"><input type="checkbox" name="tos" required> <span>I am at least 18 years old and I agree to the <a href="/terms.html" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a></span></label>
+    <div class="err"></div>
+    <button class="btn primary" type="submit">Continue as guest</button>
+    <button class="btn" type="button" id="guestSetupSignInBtn">Already have an account? Sign in</button>
+  </form></div>`;
+}
+
+export function wireGuestSetupForm(root, userId, onSaved){
+  const form = root.querySelector('form[data-form=guest-setup]');
+  if(!form) return;
+  const signInBtn = root.querySelector('#guestSetupSignInBtn');
+  if(signInBtn) signInBtn.addEventListener('click', async ()=>{
+    busy(signInBtn);
+    await supabase.auth.signOut();
+    window.location.reload();
+  });
+  form.addEventListener('submit', async e=>{
+    e.preventDefault();
+    const errBox = form.querySelector('.err'); errBox.textContent='';
+    const d = Object.fromEntries(new FormData(form).entries());
+    const submitBtn = form.querySelector('button[type=submit]'); busy(submitBtn);
+    try{
+      if(!d.tos) throw new Error('You must confirm you are at least 18 and agree to the Terms of Service.');
+      const name = (d.display_name||'').trim();
+      if(!name) throw new Error('Add a display name.');
+      const blocked = checkFields([name]);
+      if(blocked) throw new Error(blocked);
+      const zip=(d.zip||'').trim();
+      const geo=zip?await geocodePlace(zip):null;
+      let lastErr=null;
+      for(let attempt=0; attempt<5; attempt++){
+        const username = 'guest-' + Math.random().toString(36).slice(2,8);
+        const {error} = await supabase.from('profiles').insert({
+          id:userId, username, display_name:name, is_guest:true,
+          show_pin:false, hide_contact:true,
+          ...(geo?{lat:geo.lat,lng:geo.lng}:{})
+        });
+        if(!error){ onSaved(); return; }
+        lastErr = error;
+        if(/is_guest|column/i.test(error.message||''))
+          throw new Error('Guest mode is not switched on yet. Site owner: run schema-update-v118.txt in Supabase first.');
+        if(!/duplicate|unique/i.test(error.message||'')) throw error;
+      }
+      throw lastErr || new Error('Could not set up your guest profile.');
+    }catch(err){ busy(submitBtn,false); errBox.textContent = err.message || 'Could not set up your guest profile.'; }
+  });
+}
+
 export function profileEditHtml(p){
   return `<div class="wrap">
-  <h1>My profile</h1>
+  <h1>My profile ${p.is_guest?guestBadgeHtml:''}</h1>
+  ${p.is_guest?`<div class="card stack">
+    <b>You're browsing as a guest</b>
+    <span class="small muted">Your guest profile lives on this device. Create a free account to sell, post, hire, apply, provide services and pay by card - your deals and ratings come with you. Signing out as a guest loses access to this guest profile.</span>
+    <form class="stack" data-form="guest-upgrade" novalidate>
+      <label class="f">Email<input name="email" type="email" required autocomplete="email"></label>
+      <label class="f">Password<input name="password" type="password" required minlength="6" autocomplete="new-password"></label>
+      <label class="f">Confirm password<input name="password2" type="password" required minlength="6" autocomplete="new-password"></label>
+      <label class="row small"><input type="checkbox" name="tos" required> <span>I am at least 18 years old and I agree to the <a href="/terms.html" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a></span></label>
+      <div class="err"></div>
+      <button class="btn primary" type="submit">Create my account</button>
+    </form>
+  </div>`:''}
   <form class="card stack" data-form="profile-edit" novalidate>
     <div class="row"><img class="avatar" id="avatarPreview" style="width:64px;height:64px" src="${esc(p.avatar_url||'')}" onerror="this.style.visibility='hidden'">
       <label class="f" style="flex:1">Profile picture<input id="avatarFile" type="file" accept="image/*"></label></div>
@@ -40,17 +108,17 @@ export function profileEditHtml(p){
     <div class="row" style="gap:6px"><label class="f" style="flex:1">City<input name="city" maxlength="60" value="${esc(p.city||'')}"></label><label class="f" style="width:90px">State<input name="state" maxlength="20" value="${esc(p.state||'')}"></label><label class="f" style="width:110px">ZIP<input name="zip" maxlength="10" inputmode="numeric"></label></div>
     <label class="row small"><input type="checkbox" name="hide_contact" ${p.hide_contact===false?'':'checked'}> Hide contact info</label>
     <label class="row small"><input type="checkbox" id="hidePin" ${p.show_pin?'':'checked'}> Hide pin</label>
-    <label class="row small"><input type="checkbox" name="delivery_driver" ${p.delivery_driver?'checked':''}> Deliver</label>
+    ${p.is_guest?'':`<label class="row small"><input type="checkbox" name="delivery_driver" ${p.delivery_driver?'checked':''}> Deliver</label>
     <div class="stack" style="gap:8px">
       <b>Professions</b>
       <div id="professionsEditor" class="stack" style="gap:10px" data-initial="${esc(JSON.stringify(p.professions||[]))}"></div>
       <button class="btn sm" type="button" id="addProfessionBtn">+ Add profession</button>
-    </div>
+    </div>`}
     <div class="err"></div>
     <button class="btn primary" type="submit">Save profile</button>
   </form>
   <div class="row" style="gap:14px;align-items:center;margin:2px 0 12px">
-    <button class="btn danger" id="signOutBtn">Sign out</button>
+    <button class="btn danger" id="signOutBtn">${p.is_guest?'Leave guest mode':'Sign out'}</button>
     ${holidayToggleHtml()}
   </div>
   </div>`;
@@ -199,6 +267,34 @@ export function wireSetupForm(root, userId, onSaved){
 
 export function wireProfileEdit(root, userId, onSaved, onSignOut){
   wireHolidayToggle(root);
+  const upgradeForm = root.querySelector('form[data-form=guest-upgrade]');
+  if(upgradeForm) upgradeForm.addEventListener('submit', async e=>{
+    e.preventDefault();
+    const errBox = upgradeForm.querySelector('.err'); errBox.textContent='';
+    const d = Object.fromEntries(new FormData(upgradeForm).entries());
+    const btn = upgradeForm.querySelector('button[type=submit]'); busy(btn);
+    try{
+      if(!d.tos) throw new Error('You must confirm you are at least 18 and agree to the Terms of Service.');
+      if(d.password !== d.password2) throw new Error('Passwords do not match.');
+      const email = (d.email||'').trim();
+      // Link email+password onto the anonymous user so the profile,
+      // deals and ratings stay attached to the same account.
+      let {error} = await supabase.auth.updateUser({email, password:d.password});
+      if(error){
+        const retry = await supabase.auth.updateUser({email});
+        if(retry.error) throw retry.error;
+        const pw = await supabase.auth.updateUser({password:d.password});
+        if(pw.error) console.warn('Password set deferred:', pw.error.message);
+      }
+      // If email confirmation is off this flips right away; if it is on,
+      // app.js flips is_guest off on the first load after confirming.
+      await supabase.from('profiles').update({is_guest:false}).eq('id', userId);
+      errBox.style.color = 'inherit';
+      errBox.textContent = 'Almost done - check your email to confirm, then sign in with your new email and password. Your guest deals and ratings come with you.';
+      busy(btn,false);
+      setTimeout(()=>onSaved(), 2500);
+    }catch(err){ busy(btn,false); errBox.textContent = err.message || 'Could not create your account.'; }
+  });
   wireProfessionsEditor(root);
   const form = root.querySelector('form[data-form=profile-edit]');
   // Avatar cropper: drag to position, slider to zoom, exports a square.
@@ -265,7 +361,7 @@ export function wireProfileEdit(root, userId, onSaved, onSignOut){
     const d = Object.fromEntries(new FormData(form).entries());
     const submitBtn = form.querySelector('button[type=submit]'); busy(submitBtn);
     try{
-      const professions = collectProfessions(root);
+      const professions = root.querySelector('#professionsEditor') ? collectProfessions(root) : [];
       const blocked = checkFields([d.display_name, d.username, d.about, JSON.stringify(professions)]);
       if(blocked) throw new Error(blocked);
       const patch = {

@@ -29,11 +29,11 @@ export function dealButtonHtml(label, attrs){
   return `<button class="btn sm primary" data-deal ${attrs}>${label}</button>`;
 }
 
-export function wireDealButtons(root, myId, onDone){
+export function wireDealButtons(root, myId, onDone, isGuest=false){
   root.querySelectorAll('[data-deal]').forEach(b=>b.addEventListener('click', async ()=>{
     b.disabled = true;
     try{
-      const choice = await choosePayment(b.dataset.title, b.dataset.kind, b.dataset.amount ? parseFloat(b.dataset.amount) : null);
+      const choice = await choosePayment(b.dataset.title, b.dataset.kind, b.dataset.amount ? parseFloat(b.dataset.amount) : null, {guest:isGuest});
       if(!choice){ b.disabled = false; return; }
       busy(b);
       await createDeal({
@@ -155,20 +155,20 @@ export async function checkPendingRatings(myId){
   }
 }
 
-export function myDealsHtml(){
+export function myDealsHtml(isGuest=false){
   return `<div class="wrap"><div class="card stack">
-    <details><summary style="font-size:1.25em;font-weight:700;cursor:pointer">Payments</summary>
+    ${isGuest?'':`<details><summary style="font-size:1.25em;font-weight:700;cursor:pointer">Payments</summary>
       <div class="pay-btns">
         <button class="btn auto" id="payoutSetupBtn">💳 Set up</button>
         <button class="btn auto" id="payoutRemoveBtn">Remove</button>
       </div>
-    </details>
+    </details>`}
     <details><summary style="font-size:1.25em;font-weight:700;cursor:pointer">Activity</summary><div id="activityInbox" class="stack" style="margin-top:10px"><p class="small muted">${dotsHtml}</p></div></details>
     <details><summary style="font-size:1.25em;font-weight:700;cursor:pointer">My deals</summary><div id="myDeals" class="stack" style="margin-top:10px"><p class="small muted">${dotsHtml}</p></div></details>
   </div></div>`;
 }
 
-export function dealActionsHtml(d, myId, otherName, rated){
+export function dealActionsHtml(d, myId, otherName, rated, isGuest=false){
     const otherId = d.party_a===myId?d.party_b:d.party_a;
     const myRole = d.party_a===myId?d.role_a:d.role_b;
     const iRequested = d.party_a===myId;
@@ -201,7 +201,7 @@ export function dealActionsHtml(d, myId, otherName, rated){
     if(d.kind==='delivery' && myRole!=='driver' && d.status==='active')
       actions = `<span class="pill">Delivery in progress</span> <button class="btn sm" data-deal-act="cancel" data-id="${d.id}">Cancel deal</button>`;
     const payerRoles = PAYER_ROLES;
-    if(d.payment_method==='card' && d.amount_cents && !d.paid && payerRoles.includes(myRole) && ['active','awaiting_confirmation','completed'].includes(d.status)){
+    if(!isGuest && d.payment_method==='card' && d.amount_cents && !d.paid && payerRoles.includes(myRole) && ['active','awaiting_confirmation','completed'].includes(d.status)){
       const fee = Math.round(d.amount_cents*0.029)+30+Math.round(d.amount_cents*0.02);
       actions += `${actions?' ':''}<button class="btn sm primary" data-deal-act="pay" data-id="${d.id}">💳 Pay $${((d.amount_cents+fee)/100).toFixed(2)} by card</button>`;
     }
@@ -541,7 +541,7 @@ export function setDealAmount(deal){
   });
 }
 
-export function choosePayment(title, kind, prefillAmount=null){
+export function choosePayment(title, kind, prefillAmount=null, opts={}){
   return new Promise(resolve=>{
     const overlay = document.createElement('div');
     overlay.className = 'ad-gate-overlay';
@@ -551,8 +551,10 @@ export function choosePayment(title, kind, prefillAmount=null){
         ? '<label class="f">Seller pickup address<input data-pickup maxlength="200" placeholder="Street, city, ZIP"></label><label class="f">Delivery miles<input data-miles type="text" inputmode="decimal" placeholder="e.g. 6"></label><label class="f">Add a tip (optional)<input data-tip data-money type="text" inputmode="decimal" placeholder="$0.00"></label><div class="small muted" data-delivery-fee>Delivery is $1.00 per mile, paid by the buyer.</div><div data-delivery-total style="color:#16a34a;font-weight:800;font-size:28px;line-height:1.2"></div><input data-amount type="hidden">'
         : `<label class="f">Agreed amount<input data-amount data-money type="text" inputmode="decimal" placeholder="$0.00" value="${prefillAmount>0?fmtMoney(prefillAmount):''}" style="font-size:24px;font-weight:800;color:#16a34a"></label>`}
       <div class="stack" style="gap:6px;margin:10px 0">
-        <label class="row"><input type="radio" name="paymethod" value="card" checked> 💳 Card <span class="small muted">(default — buyer/client covers the card fee, seller gets the full amount)</span></label>
-        <label class="row"><input type="radio" name="paymethod" value="cash"> 💵 Cash</label>
+        ${opts.guest
+          ? '<div class="small muted">Guests pay with cash or Trade. Create a free account in the Me tab to pay by card.</div>'
+          : '<label class="row"><input type="radio" name="paymethod" value="card" checked> 💳 Card <span class="small muted">(default — buyer/client covers the card fee, seller gets the full amount)</span></label>'}
+        <label class="row"><input type="radio" name="paymethod" value="cash" ${opts.guest?'checked':''}> 💵 Cash</label>
         <label class="row"><input type="radio" name="paymethod" value="barter"> 🤝 Trade</label>
       </div>
       <div data-trade-wrap hidden><button class="btn" data-offer type="button">🤝 Offer</button> <span class="small muted" data-offer-summary></span></div>

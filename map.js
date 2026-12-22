@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient.js';
-import { esc, busy } from './auth.js';
+import { esc, busy, guestBadgeHtml } from './auth.js';
 import { openNeighborProfile, professionsHtml } from './neighbor.js';
 import { dealActionsHtml, wireDealActions, amountHtml, wireMoneyInput, parseMoney, fmtMoney, checkPendingRatings, PAYER_ROLES } from './deals.js';
 
@@ -265,9 +265,13 @@ export async function initMap(root, me, onProfileUpdated){
       return;
     }
     // Fallback until the safety SQL update has been run in Supabase.
-    const {data: neighbors, error} = await supabase.from('profiles')
+    let fb = await supabase.from('profiles')
+      .select('id,display_name,avatar_url,about,neighborhood,city,state,professions,delivery_driver,price_from,lat,lng,show_pin,is_guest')
+      .not('lat','is', null).neq('id', me.id);
+    if(fb.error) fb = await supabase.from('profiles')
       .select('id,display_name,avatar_url,about,neighborhood,city,state,professions,delivery_driver,price_from,lat,lng,show_pin')
       .not('lat','is', null).neq('id', me.id);
+    const {data: neighbors, error} = fb;
     if(seq !== loadSeq) return;
     if(error || !neighbors){ allNeighbors = []; renderList(); return; }
     allNeighbors = neighbors
@@ -334,9 +338,13 @@ export async function initMap(root, me, onProfileUpdated){
       .filter(id=>!allNeighbors.some(n=>n.id===id));
     promptNeighbors = [];
     if(promptIds.length){
-      const {data: profs} = await supabase.from('profiles')
+      let pr = await supabase.from('profiles')
+        .select('id,display_name,avatar_url,about,neighborhood,city,state,professions,delivery_driver,is_guest')
+        .in('id', promptIds);
+      if(pr.error) pr = await supabase.from('profiles')
         .select('id,display_name,avatar_url,about,neighborhood,city,state,professions,delivery_driver')
         .in('id', promptIds);
+      const profs = pr.data;
       promptNeighbors = (profs||[]).map(n=>({...n, show_pin:false, distance:0, _prompt:true}));
     }
   }
@@ -567,7 +575,7 @@ export async function initMap(root, me, onProfileUpdated){
       const popup = `<div style="min-width:180px">
         <div style="display:flex;gap:8px;align-items:center">
           ${n.avatar_url?`<img src="${esc(n.avatar_url)}" style="width:40px;height:40px;border-radius:50%;object-fit:cover">`:''}
-          <div><b>${esc(n.display_name)}</b>${place?`<div style="font-size:.8em;opacity:.75">${esc(place)}</div>`:''}</div>
+          <div><b>${esc(n.display_name)}</b> ${n.is_guest?guestBadgeHtml:''}${place?`<div style="font-size:.8em;opacity:.75">${esc(place)}</div>`:''}</div>
         </div>
         ${profLine?professionsHtml(n.professions):'<div style="margin-top:6px;opacity:.75">Neighbor</div>'}        ${n.delivery_driver?'<div>🚗 Delivers for neighbors</div>':''}
         ${n.about?`<div style="margin-top:6px;font-size:.9em">${esc(n.about)}</div>`:''}
@@ -576,7 +584,7 @@ export async function initMap(root, me, onProfileUpdated){
       const marker = L.marker([jl,jg], {icon: pinIcon(kind, n.avatar_url)}).addTo(map).bindPopup(popup + '<button class="btn sm primary" data-view-profile style="margin-top:8px">View profile</button>');
       marker.on('popupopen', e=>{
         const btn = e.popup.getElement().querySelector('[data-view-profile]');
-        if(btn) btn.addEventListener('click', ()=>{ map.closePopup(); openNeighborProfile(n, me.id); });
+        if(btn) btn.addEventListener('click', ()=>{ map.closePopup(); openNeighborProfile(n, me.id, !!me.is_guest); });
       });
       neighborMarkers.push(marker);
     });
@@ -589,14 +597,14 @@ export async function initMap(root, me, onProfileUpdated){
       const del = pendingDeliveries[n.id];
       return `<div class="card ${jobPrompts[n.id]?'kind-jobapp':activeDeals[n.id]?'kind-'+activeDeals[n.id][0].kind:reqId?'kind-contact':''}" data-neighbor-id="${n.id}" ${reqId?`data-contact-req="${reqId}"`:''} style="cursor:pointer" title="View profile">
         <div class="row between">
-          <div><b>${esc(n.display_name)}</b>${(n.delivery_driver||profLine||priceLine)?`<div class="small muted">${[profLine, n.delivery_driver?'Delivers':'', priceLine].filter(Boolean).join(' · ')}</div>`:'<div class="small muted">Neighbor</div>'}</div>
+          <div><b>${esc(n.display_name)}</b> ${n.is_guest?guestBadgeHtml:''}${(n.delivery_driver||profLine||priceLine)?`<div class="small muted">${[profLine, n.delivery_driver?'Delivers':'', priceLine].filter(Boolean).join(' · ')}</div>`:'<div class="small muted">Neighbor</div>'}</div>
           ${n._prompt?'':n.show_pin?`<span class="small muted">${n.distance.toFixed(1)} mi</span>`:'<span class="small muted">pin hidden</span>'}
         </div>
         ${(jobPrompts[n.id]||[]).map(a=>jobPromptHtml(a,n)).join('')}
         ${(activeDeals[n.id]||[]).map(d=>`<div data-deal-prompt style="margin-top:8px">
           <div class="small" style="text-align:center">${esc(d.title)} · ${esc(d.status.replace(/_/g,' '))} · pay by ${esc(d.payment_method==='barter'?'trade':d.payment_method)}</div>
           <div style="text-align:center;margin-bottom:6px">${amountHtml(d)}</div>
-          <div class="row" style="gap:6px;flex-wrap:wrap;justify-content:center">${dealActionsHtml(d, me.id, n.display_name, myRated)}</div>
+          <div class="row" style="gap:6px;flex-wrap:wrap;justify-content:center">${dealActionsHtml(d, me.id, n.display_name, myRated, !!me.is_guest)}</div>
         </div>`).join('')}
         ${reqId?`<div style="margin-top:8px">
           <div class="small" style="text-align:center;margin-bottom:6px">Share contact?</div>
@@ -621,7 +629,7 @@ export async function initMap(root, me, onProfileUpdated){
       card.addEventListener('click', ()=>{
         const n = allNeighbors.find(x=>x.id===card.dataset.neighborId)
           || promptNeighbors.find(x=>x.id===card.dataset.neighborId);
-        if(n) openNeighborProfile(n, me.id);
+        if(n) openNeighborProfile(n, me.id, !!me.is_guest);
       });
     });
     wireContactRequestCards();

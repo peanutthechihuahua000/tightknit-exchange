@@ -15,6 +15,29 @@ export function busy(btn, on=true){
     delete btn.dataset.busy; delete btn.dataset.label; btn.removeAttribute('aria-busy');
   }
 }
+// v118 guest mode: temporary anonymous account. Guests browse and can
+// buy / receive services with cash or Trade; selling, posting, hiring,
+// applying, providing services and card payments need a real account.
+export const guestBadgeHtml = '<span class="pill">Guest</span>';
+export function promptCreateAccount(action){
+  const overlay = document.createElement('div');
+  overlay.className = 'ad-gate-overlay';
+  overlay.innerHTML = `<div class="ad-gate-card" style="text-align:left">
+    <h2 style="margin-top:0">Create an account</h2>
+    <p>Guests can browse, and buy or receive services with cash or Trade. To ${esc(action)}, create a free account in the Me tab - your guest deals and ratings come with you.</p>
+    <button class="btn primary" data-close>Got it</button></div>`;
+  document.body.appendChild(overlay);
+  overlay.querySelector('[data-close]').onclick = ()=>overlay.remove();
+  overlay.addEventListener('click', e=>{ if(e.target===overlay) overlay.remove(); });
+}
+// Wire any [data-guest-block="action"] buttons to the create-account prompt.
+export function wireGuestBlocks(root){
+  root.querySelectorAll('[data-guest-block]').forEach(b=>{
+    if(b.dataset.guestWired) return; b.dataset.guestWired='1';
+    b.addEventListener('click', e=>{ e.preventDefault(); e.stopPropagation(); promptCreateAccount(b.dataset.guestBlock); });
+  });
+}
+
 export function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 
 export async function getSession(){
@@ -67,7 +90,12 @@ export function authGateHtml(mode, errorMsg){
     <button class="btn primary" type="submit">${title}</button>
   </form>
   ${isSignin?`<p class="small muted center">Don't have an account? <button type="button" class="link-btn" data-nav="signup">Sign up</button></p>
-    <p class="small muted center"><button type="button" class="link-btn" data-nav="forgot">Forgot password?</button></p>`:''}
+    <p class="small muted center"><button type="button" class="link-btn" data-nav="forgot">Forgot password?</button></p>
+    <div class="card stack" style="text-align:center">
+      <button class="btn" type="button" id="guestBtn">Continue as guest</button>
+      <span class="small muted">Browse the neighborhood. Buy with cash or Trade - no account needed.</span>
+      <div class="err" id="guestErr"></div>
+    </div>`:''}
   ${isSignup?`<p class="small muted center">Already have an account? <button type="button" class="link-btn" data-nav="signin">Sign in</button></p>`:''}
   ${isForgot?`<p class="small muted center"><button type="button" class="link-btn" data-nav="signin">Back to sign in</button></p>`:''}
   <p class="small muted center" style="margin-top:18px"><a href="/about.html">About</a> · <a href="/privacy.html">Privacy Policy</a> · <a href="/terms.html">Terms of Service</a> · <a href="/contact.html">Contact</a></p>
@@ -81,6 +109,23 @@ export function wireAuthForm(root, onDone){
   const showPw = root.querySelector('#showPw');
   if(showPw) showPw.addEventListener('change', e=>{
     root.querySelectorAll('input[name=password],input[name=password2]').forEach(i=>{i.type = e.target.checked?'text':'password'});
+  });
+  const guestBtn = root.querySelector('#guestBtn');
+  if(guestBtn) guestBtn.addEventListener('click', async ()=>{
+    busy(guestBtn);
+    const errBox = root.querySelector('#guestErr');
+    if(errBox) errBox.textContent = '';
+    try{
+      const {error} = await supabase.auth.signInAnonymously();
+      if(error) throw error;
+      onDone({refresh:true});
+    }catch(err){
+      busy(guestBtn,false);
+      const msg = (err && err.message) || '';
+      if(errBox) errBox.textContent = /anonymous|disabled|not enabled/i.test(msg)
+        ? 'Guest mode is not switched on yet. Site owner: enable anonymous sign-ins in Supabase (Authentication settings), then try again. Normal sign-in above still works.'
+        : (msg || 'Could not continue as guest.');
+    }
   });
   const form = root.querySelector('form[data-form]');
   if(!form) return;

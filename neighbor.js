@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient.js';
-import { esc, busy, dotsHtml } from './auth.js';
+import { esc, busy, dotsHtml, guestBadgeHtml } from './auth.js';
 import { getContacts } from './contacts.js';
 import { wireDealButtons, choosePayment, createDeal, fmtMoney } from './deals.js';
 
@@ -88,7 +88,7 @@ function servicePicker(n, services){
   });
 }
 
-export async function openNeighborProfile(n, myId){
+export async function openNeighborProfile(n, myId, viewerIsGuest=false){
   const overlay = document.createElement('div');
   overlay.className = 'ad-gate-overlay';
   const place = [n.neighborhood, n.city, n.state].filter(Boolean).join(', ');
@@ -96,7 +96,7 @@ export async function openNeighborProfile(n, myId){
   overlay.innerHTML = `<div class="ad-gate-card" style="text-align:left;max-height:88vh;overflow:auto">
     <div class="row" style="gap:10px;align-items:center">
       ${n.avatar_url?`<img src="${esc(n.avatar_url)}" style="width:56px;height:56px;border-radius:50%;object-fit:cover">`:''}
-      <div><h2 style="margin:0">${esc(n.display_name)}</h2>
+      <div><h2 style="margin:0">${esc(n.display_name)} ${n.is_guest?guestBadgeHtml:''}</h2>
       ${place?`<div class="small muted">${esc(place)}</div>`:''}</div>
       <button class="btn sm" data-close style="margin-left:auto">✕</button>
     </div>
@@ -122,7 +122,7 @@ export async function openNeighborProfile(n, myId){
     const picked = await servicePicker(n, services);
     if(!picked) return;
     const prefill = services.filter(sv=>picked.includes(sv.name)).reduce((sum,sv)=>sum+(Number(sv.price)||0),0);
-    const choice = await choosePayment(`Service from ${n.display_name}`, 'service', prefill>0?prefill:null);
+    const choice = await choosePayment(`Service from ${n.display_name}`, 'service', prefill>0?prefill:null, {guest:viewerIsGuest});
     if(!choice) return;
     busy(svcBtn);
     try{
@@ -147,14 +147,19 @@ export async function openNeighborProfile(n, myId){
   const expired = myReq && myReq.shared_at && (Date.now()-new Date(myReq.shared_at).getTime() > 5*60*60*1000);
   const shared = myReq && myReq.status==='accepted' && !expired ? (myReq.shared||{}) : {};
   if(shared.address && !/[A-Za-z0-9]/.test(shared.address)) shared.address=null;
-  const phone = (c&&c.phone) || shared.phone;
-  const email = (c&&c.contact_email) || shared.contact_email;
+  // Guests get no contact info outside a deal, even if the member
+  // unchecked Hide contact info for account holders.
+  const phone = viewerIsGuest ? shared.phone : ((c&&c.phone) || shared.phone);
+  const email = viewerIsGuest ? shared.contact_email : ((c&&c.contact_email) || shared.contact_email);
   if(phone || email || shared.address){
     contactEl.innerHTML = `${phone?`📞 <a href="tel:${esc(phone)}">${esc(phone)}</a><br>`:''}${email?`✉️ <a href="mailto:${esc(email)}">${esc(email)}</a><br>`:''}${shared.address?`📍 ${esc(shared.address)}`:''}`;
   } else if(myReq && myReq.status==='pending'){
     contactEl.innerHTML = '<span class="muted">Contact request sent — Pending</span>';
   } else {
-    contactEl.innerHTML = `<div class="row between" style="gap:8px"><span class="muted">${expired?'Shared contact info expired.':myReq&&myReq.status==='declined'?'They declined to share contact info.':'No contact info on file yet'}</span>${n.id!==myId?'<button class="btn sm primary" data-ask-contact>Ask</button>':''}</div>`;
+    // Guests cannot Ask for contact info - contact happens through a
+    // deal (the other person can still Ask a guest, so a cash/Trade
+    // deal can be coordinated).
+    contactEl.innerHTML = `<div class="row between" style="gap:8px"><span class="muted">${expired?'Shared contact info expired.':myReq&&myReq.status==='declined'?'They declined to share contact info.':viewerIsGuest?'Contact info is shared through a deal.':'No contact info on file yet'}</span>${(n.id!==myId && !viewerIsGuest)?'<button class="btn sm primary" data-ask-contact>Ask</button>':''}</div>`;
     const askBtn = contactEl.querySelector('[data-ask-contact]');
     if(askBtn) askBtn.onclick = async ()=>{
       busy(askBtn);
@@ -175,5 +180,5 @@ export async function openNeighborProfile(n, myId){
     ? act.map(a=>`<div class="small">${a}</div>`).join('')
     : '<div class="small muted">Nothing public yet.</div>';
 
-  wireDealButtons(overlay, myId);
+  wireDealButtons(overlay, myId, null, viewerIsGuest);
 }

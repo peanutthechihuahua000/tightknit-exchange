@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient.js';
-import { esc, busy, loadingHtml } from './auth.js';
+import { esc, busy, loadingHtml, guestBadgeHtml, wireGuestBlocks } from './auth.js';
 import { checkFields } from './moderation.js';
 import { reportButtonHtml, wireReportButtons } from './reports.js';
 import { getContacts } from './contacts.js';
@@ -11,15 +11,15 @@ const MAX_PHOTOS = 10;
 
 export const CATEGORIES = ['Furniture','Clothing','Tools','Produce','Baked goods','Electronics','Household','Other'];
 
-export function marketViewHtml(){
+export function marketViewHtml(isGuest=false){
   return `<div class="wrap">
-    <div class="row between"><h1>Marketplace</h1><button class="btn primary" data-act="new-listing">+ New listing</button></div>
+    <div class="row between"><h1>Marketplace</h1><button class="btn primary" ${isGuest?'data-guest-block="sell on the Marketplace"':'data-act="new-listing"'}>+ New listing</button></div>
     <div class="row" style="gap:6px;margin:8px 0"><input id="marketSearch" placeholder="Search" style="flex:1"><select id="marketCategory"><option value="">All</option>${CATEGORIES.map(c=>`<option>${c}</option>`).join('')}</select></div>
     <div id="listingResults" class="stack"></div>
   </div>`;
 }
 
-export async function renderListings(root, myId, canModerate=false){
+export async function renderListings(root, myId, canModerate=false, isGuest=false){
   const el = root.querySelector('#listingResults');
   el.innerHTML = loadingHtml;
   const {data, error} = await supabase.from('listings').select('*, profiles!listings_owner_id_fkey(display_name)').order('created_at',{ascending:false});
@@ -39,6 +39,13 @@ export async function renderListings(root, myId, canModerate=false){
     (new Date(b.created_at) - new Date(a.created_at)));
   if(!visible.length){ el.innerHTML = '<div class="card muted">No listings right now. Be the first to post one!</div>'; return; }
   const contacts = await getContacts(visible.map(l=>l.owner_id));
+  // Guest badge on sellers (tolerant: column arrives with v118 SQL).
+  const guestOwners = new Set();
+  {
+    const gr = await supabase.from('profiles').select('id,is_guest')
+      .in('id', [...new Set(visible.map(l=>l.owner_id))]);
+    if(!gr.error) (gr.data||[]).forEach(p=>{ if(p.is_guest) guestOwners.add(p.id); });
+  }
   el.innerHTML = visible.map(l=>{
     const seller = { ...(l.profiles || {}), ...(contacts[l.owner_id] || {}) };
     const photos = (l.photos||[]);
@@ -46,7 +53,7 @@ export async function renderListings(root, myId, canModerate=false){
     return `<div data-filter-card data-category="${esc(l.category)}" data-search="${esc((l.title+' '+l.category+' '+(l.description||'')+' '+(seller.display_name||'')).toLowerCase())}" class="card stack ${l._highlighted && !l._expired ? 'listing-highlighted' : ''}">
       <div class="row between"><b>${l._highlighted && !l._expired ? '⭐ ' : ''}${esc(l.title)}</b>${l._expired?'<span class="pill alert">Expired</span>':l.sold?'<span class="pill">Sold</span>':'<span class="pill green">Available</span>'}</div>
       <div style="color:#16a34a;font-weight:800;font-size:28px;line-height:1.2">${esc(l.price)}</div>
-      <div class="small muted">${esc(l.category)} · listed by ${esc(seller.display_name||'a neighbor')}</div>
+      <div class="small muted">${esc(l.category)} · listed by ${esc(seller.display_name||'a neighbor')} ${guestOwners.has(l.owner_id)?guestBadgeHtml:''}</div>
       ${photos.length?`<div class="photo-grid">${photos.map(p=>`<img src="${esc(p)}">`).join('')}</div>`:''}
       ${l.video_url?`<video class="listing-video" src="${esc(l.video_url)}" controls playsinline preload="metadata"></video>`:''}
       <p>${esc(l.description||'')}</p>
@@ -58,7 +65,7 @@ export async function renderListings(root, myId, canModerate=false){
           <button class="btn sm" data-act="extend-listing" data-id="${l.id}" data-expires="${l._expires.toISOString()}">📺 Extend 2 weeks (watch ad)</button>
           <button class="btn sm danger" data-act="delete-listing" data-id="${l.id}">Delete</button>
         </div>`
-        :`<div class="small">Contact ${esc(seller.display_name||'the seller')}: ${esc(seller.phone||'no phone')} · ${esc(seller.contact_email||'no email')}</div>
+        :`${isGuest?'<div class="small muted">Request to buy to connect with the seller.</div>':`<div class="small">Contact ${esc(seller.display_name||'the seller')}: ${esc(seller.phone||'no phone')} · ${esc(seller.contact_email||'no email')}</div>`}
           <div class="row">${!l.sold?`<button class="btn sm primary" data-deal data-other="${l.owner_id}" data-myrole="buyer" data-otherrole="seller" data-kind="sale" data-amount="${(String(l.price).match(/[0-9]+(\.[0-9]{1,2})?/)||[''])[0]}" data-title="Buy: ${esc(l.title)}">Request to buy</button>`:''}${reportButtonHtml('listing', l.id)}${canModerate?`<button class="btn sm danger" data-act="delete-listing" data-id="${l.id}">Remove (admin)</button>`:''}</div>`}
     </div>`;
   }).join('');
@@ -178,9 +185,10 @@ export function wireNewListingForm(root, userId, onDone){
   });
 }
 
-export async function wireListingActions(root, onChanged, myId){
+export async function wireListingActions(root, onChanged, myId, isGuest=false){
   wireReportButtons(root);
-  if(myId) wireDealButtons(root, myId);
+  wireGuestBlocks(root);
+  if(myId) wireDealButtons(root, myId, null, isGuest);
   root.querySelectorAll('[data-act=toggle-sold]').forEach(b=>b.addEventListener('click', async ()=>{
     busy(b);
     await supabase.from('listings').update({sold: b.dataset.sold!=='true'}).eq('id', b.dataset.id);
