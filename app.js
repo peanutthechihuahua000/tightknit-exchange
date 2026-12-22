@@ -11,7 +11,7 @@ import { adminPanelHtml, renderAdminPanel } from './admin.js';
 import { myDealsHtml, renderMyDeals } from './deals.js';
 import { pushHtml, wirePush } from './push.js';
 import { applyHolidayTheme } from './holiday.js';
-import { initTranslate, langPickerHtml, wireLangPicker } from './translate.js';
+import { initTranslate, langPickerHtml, wireLangPicker, brandInLocalAlphabet } from './translate.js';
 
 let session = null;
 let profile = null;
@@ -160,6 +160,7 @@ function render(){
   if(authMode === 'reset' || !session){
     app.innerHTML = authGateHtml(authMode, authError);
     wireAuthForm(app, handleAuthDone);
+    brandInLocalAlphabet();
     applyHolidayTheme();
     return;
   }
@@ -185,6 +186,7 @@ function render(){
     return;
   }
   app.innerHTML = shellHtml();
+  brandInLocalAlphabet();
   wireShell();
   applyHolidayTheme();
   renderTab();

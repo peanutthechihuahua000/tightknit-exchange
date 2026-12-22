@@ -39,9 +39,35 @@ function setCookie(lang){
     document.cookie=`googtrans=/en/${googleCode(lang)}; expires=Fri, 31 Dec 9999 23:59:59 GMT; path=/`;
   }
 }
+// Brand name in the local alphabet for right-to-left languages, so it
+// reads in the same direction as the sentence around it. Usernames and
+// display names are untouched.
+const BRAND_RTL = {
+  he:['טייטניט','אקסצ\'יינג'],
+  ar:['تايت نيت','إكستشينج'],
+  ur:['ٹائٹ نٹ','ایکسچینج'],
+  fa:['تایتنیت','اکسچنج']
+};
+export function brandInLocalAlphabet(lang=currentLang()){
+  const parts=BRAND_RTL[lang]; if(!parts) return;
+  const full=parts.join(' ');
+  document.querySelectorAll('.brand').forEach(el=>{
+    el.innerHTML=parts[0]+' <i>'+parts[1]+'</i>';
+  });
+  const walker=document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const nodes=[];
+  while(walker.nextNode()){
+    const n=walker.currentNode;
+    if(n.nodeValue && n.nodeValue.includes('Tightknit Exchange') &&
+       !n.parentElement.closest('.brand, .notranslate, script, style, select'))
+      nodes.push(n);
+  }
+  nodes.forEach(n=>{ n.nodeValue=n.nodeValue.split('Tightknit Exchange').join(full); });
+}
 export function initTranslate(){
   const lang = currentLang();
   document.documentElement.lang = lang;
+  brandInLocalAlphabet(lang);
   if(lang==='en'){ setCookie('en'); return; }
   setCookie(lang);
   if(!document.getElementById('google_translate_element')){
