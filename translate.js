@@ -13,6 +13,8 @@ const LANGS = [
   ['hu','Magyar'],['sw','Kiswahili'],['am','አማርኛ'],['ht','Kreyòl']
 ];
 const KEY = 'tightknit-lang';
+// Google's widget uses the old code for Hebrew.
+const googleCode = c => c==='he' ? 'iw' : c;
 
 function deviceLang(){
   const raw = (navigator.language || 'en').toLowerCase();
@@ -34,7 +36,7 @@ function setCookie(lang){
   const parts=location.hostname.split('.');
   if(parts.length>2) document.cookie=`googtrans=; expires=${past}; path=/; domain=.${parts.slice(1).join('.')}`;
   if(lang!=='en'){
-    document.cookie=`googtrans=/en/${lang}; expires=Fri, 31 Dec 9999 23:59:59 GMT; path=/`;
+    document.cookie=`googtrans=/en/${googleCode(lang)}; expires=Fri, 31 Dec 9999 23:59:59 GMT; path=/`;
   }
 }
 export function initTranslate(){
@@ -49,7 +51,7 @@ export function initTranslate(){
   }
   window.googleTranslateElementInit = ()=>{
     new window.google.translate.TranslateElement(
-      {pageLanguage:'en', includedLanguages: LANGS.map(([c])=>c).join(','), autoDisplay:false},
+      {pageLanguage:'en', includedLanguages: LANGS.map(([c])=>googleCode(c)).join(','), autoDisplay:false},
       'google_translate_element');
     // Drive Google's own dropdown directly - the cookie alone can
     // stick on the first language picked (Spanish) and ignore later ones.
@@ -62,7 +64,7 @@ export function initTranslate(){
         combo.value='';
         combo.dispatchEvent(new Event('change'));
         setTimeout(()=>{
-          combo.value=lang;
+          combo.value=googleCode(lang);
           combo.dispatchEvent(new Event('change'));
         },350);
         return;
