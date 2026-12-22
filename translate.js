@@ -49,6 +49,21 @@ export function initTranslate(){
     new window.google.translate.TranslateElement(
       {pageLanguage:'en', includedLanguages: LANGS.map(([c])=>c).join(','), autoDisplay:false},
       'google_translate_element');
+    // Drive Google's own dropdown directly - the cookie alone can
+    // stick on the first language picked (Spanish) and ignore later ones.
+    let tries=0;
+    const drive=()=>{
+      const combo=document.querySelector('.goog-te-combo');
+      if(combo){
+        if(combo.value!==lang){
+          combo.value=lang;
+          combo.dispatchEvent(new Event('change'));
+        }
+        return;
+      }
+      if(++tries<40) setTimeout(drive,250);
+    };
+    drive();
   };
   if(!document.querySelector('script[data-gtranslate]')){
     const s=document.createElement('script');
