@@ -195,7 +195,7 @@ function serviceBlock(sv={}, open=false){
 function wireProfessionsEditor(root){
   const box=root.querySelector('#professionsEditor'); if(!box) return;
   let initial=[]; try{ initial=JSON.parse(box.dataset.initial||'[]'); }catch(e){}
-  box.innerHTML=initial.map(professionBlock).join(''); wireMoneyInputs(box);
+  box.innerHTML=initial.map(prof=>professionBlock(prof)).join(''); wireMoneyInputs(box);
   const addBtn=root.querySelector('#addProfessionBtn');
   const refresh=()=>{ addBtn.disabled=box.querySelectorAll('[data-profession]').length>=10; };
   addBtn.onclick=()=>{ if(box.querySelectorAll('[data-profession]').length<10){ box.insertAdjacentHTML('beforeend',professionBlock({},true)); wireMoneyInputs(box); refresh(); } };
