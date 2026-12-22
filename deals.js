@@ -188,6 +188,8 @@ export function dealActionsHtml(d, myId, otherName, rated, isGuest=false){
       actions = `<button class="btn sm primary" data-deal-act="confirm" data-id="${d.id}">${PAYER_ROLES.includes(myRole) && d.payment_method!=='card' ? 'Confirm paid & finished' : 'Confirm finished'}</button> <button class="btn sm" data-deal-act="cancel" data-confirm-cancel="1" data-id="${d.id}">Cancel</button>`;
     else if(d.status==='awaiting_confirmation')
       actions = `<span class="pill">Waiting for ${esc(names[otherId]||'them')} to confirm it's finished</span> <button class="btn sm" data-deal-act="cancel" data-confirm-cancel="1" data-id="${d.id}">Cancel</button>`;
+    else if(d.status==='completed' && !d.paid)
+      actions = `<button class="btn sm" data-deal-act="cancel" data-confirm-cancel="1" data-id="${d.id}">Cancel</button>`;
     // completed: rating is a center-screen popup, not a button. Only a
     // legacy unpaid card deal / missing amount still prompts here (Neighbors).
     if(d.kind==='delivery' && myRole==='driver' && d.status==='active'){
