@@ -185,9 +185,9 @@ export function myDealsHtml(isGuest=false, services=''){
         <button class="btn auto" id="payoutRemoveBtn">Remove</button>
       </div>
       <div class="pay-btns">
-        <button class="btn auto" data-pay-handle="cashapp">Cash App</button>
-        <button class="btn auto" data-pay-handle="venmo">Venmo</button>
-        <button class="btn auto" data-pay-handle="zelle">Zelle</button>
+        <button class="btn auto pay-brand cashapp" data-pay-handle="cashapp"><span class="pay-glyph">$</span>Cash App</button>
+        <button class="btn auto pay-brand venmo" data-pay-handle="venmo"><span class="pay-glyph">V</span>Venmo</button>
+        <button class="btn auto pay-brand zelle" data-pay-handle="zelle"><span class="pay-glyph">Z</span>Zelle</button>
       </div>
     </details>`}
     <details><summary style="font-size:1.25em;font-weight:700;cursor:pointer">Activity</summary><div id="activityInbox" class="stack" style="margin-top:10px"><p class="small muted">${dotsHtml}</p></div></details>
@@ -257,7 +257,8 @@ export async function renderMyDeals(root, myId, onChanged){
   const handleBtns = root.querySelectorAll('[data-pay-handle]');
   const labelHandles = handles => handleBtns.forEach(btn=>{
     const m = btn.dataset.payHandle, h = (handles[m]||'').trim();
-    btn.textContent = PAY_LABEL[m] + (h ? ' ' + h : ' +');
+    const glyph = {cashapp:'$',venmo:'V',zelle:'Z'}[m];
+    btn.innerHTML = `<span class="pay-glyph">${glyph}</span>` + esc(PAY_LABEL[m] + (h ? ' ' + h : ' +'));
   });
   supabase.from('profiles').select('cashapp,venmo,zelle').eq('id', myId).maybeSingle()
     .then(({data})=>{ if(data) labelHandles(data); });
@@ -265,15 +266,38 @@ export async function renderMyDeals(root, myId, onChanged){
     const m = btn.dataset.payHandle;
     const {data} = await supabase.from('profiles').select(m).eq('id', myId).maybeSingle();
     const cur = (data && data[m]) || '';
-    const hint = m==='cashapp' ? 'Your $cashtag, like $YourName'
-      : m==='venmo' ? 'Your Venmo username, like @YourName'
+    const hint = m==='cashapp' ? 'Paste your Cash App link or type your $cashtag'
+      : m==='venmo' ? 'Paste your Venmo link or type your @username'
       : 'Your Zelle email or phone number';
-    const val = prompt(hint + ' (leave blank to remove)', cur);
-    if(val===null) return;
-    const {error} = await supabase.from('profiles').update({[m]: val.trim()||null}).eq('id', myId);
-    if(error){ alert(error.message + ' (run schema-update-v131.txt in Supabase first)'); return; }
-    const {data:fresh} = await supabase.from('profiles').select('cashapp,venmo,zelle').eq('id', myId).maybeSingle();
-    if(fresh) labelHandles(fresh);
+    const overlay = document.createElement('div');
+    overlay.className = 'ad-gate-overlay';
+    overlay.innerHTML = `<div class="ad-gate-card" style="text-align:left">
+      <h2 style="margin-top:0;color:${{cashapp:'#00a344',venmo:'#008cff',zelle:'#6d1ed4'}[m]}">${{cashapp:'$',venmo:'V',zelle:'Z'}[m]} ${PAY_LABEL[m]}</h2>
+      <label class="f">${hint}<input data-handle maxlength="120" value="${esc(cur)}" placeholder="${m==='zelle'?'email or phone':m==='cashapp'?'cash.app/$YourName':'venmo.com/u/YourName'}"></label>
+      <div class="err" data-err></div>
+      ${m!=='zelle'?`<a class="btn pay-brand ${m}" style="display:block;text-align:center;text-decoration:none;margin-bottom:8px" href="${m==='cashapp'?'https://cash.app/':'https://venmo.com/'}" target="_blank" rel="noopener">Open ${PAY_LABEL[m]} to get my link</a>`:''}
+      <button class="btn primary" data-save>Save</button>
+      <button class="btn" data-cancel>Cancel</button>
+    </div>`;
+    document.body.appendChild(overlay);
+    const input = overlay.querySelector('[data-handle]');
+    input.focus();
+    overlay.querySelector('[data-cancel]').onclick = ()=>overlay.remove();
+    overlay.addEventListener('click', e=>{ if(e.target===overlay) overlay.remove(); });
+    overlay.querySelector('[data-save]').onclick = async e=>{
+      let val = input.value.trim();
+      // Accept a pasted payment link and pull the handle out of it.
+      const linkMatch = val.match(/(?:cash\.app\/|venmo\.com\/(?:u\/)?)([@$]?[A-Za-z0-9_.-]+)/i);
+      if(linkMatch) val = linkMatch[1];
+      if(val && m==='cashapp' && !val.startsWith('$')) val = '$' + val;
+      if(val && m==='venmo' && !val.startsWith('@')) val = '@' + val;
+      busy(e.currentTarget);
+      const {error} = await supabase.from('profiles').update({[m]: val||null}).eq('id', myId);
+      if(error){ overlay.querySelector('[data-err]').textContent = error.message; busy(e.currentTarget,false); return; }
+      overlay.remove();
+      const {data:fresh} = await supabase.from('profiles').select('cashapp,venmo,zelle').eq('id', myId).maybeSingle();
+      if(fresh) labelHandles(fresh);
+    };
   });
   if(payoutBtn) payoutBtn.onclick = async ()=>{
     busy(payoutBtn);
@@ -607,7 +631,7 @@ export function choosePayment(title, kind, prefillAmount=null, opts={}){
           : '<label class="row"><input type="radio" name="paymethod" value="card" checked> 💳 Card <span class="small muted">(default — buyer/client covers the card fee, seller gets the full amount)</span></label>'}
         <label class="row"><input type="radio" name="paymethod" value="cash" ${opts.guest?'checked':''}> 💵 Cash</label>
         ${['cashapp','venmo','zelle'].filter(m=>opts.payInfo && opts.payInfo[m] && opts.payInfo[m].accepted && opts.payInfo[m].handle)
-          .map(m=>`<label class="row"><input type="radio" name="paymethod" value="${m}"> ${{cashapp:'💲 Cash App',venmo:'🟦 Venmo',zelle:'🟪 Zelle'}[m]} <span class="small muted notranslate">${esc(opts.payInfo[m].handle)}</span></label>`).join('')}
+          .map(m=>`<label class="row"><input type="radio" name="paymethod" value="${m}"> <span class="pay-brand ${m}" style="border-radius:8px;padding:2px 10px"><span class="pay-glyph">${{cashapp:'$',venmo:'V',zelle:'Z'}[m]}</span>${PAY_LABEL[m]}</span> <span class="small muted notranslate">${esc(opts.payInfo[m].handle)}</span></label>`).join('')}
         <label class="row"><input type="radio" name="paymethod" value="barter"> 🤝 Trade</label>
       </div>
       <div class="small" data-pay-info hidden style="background:var(--surface2,#f3f4f6);border-radius:10px;padding:10px"></div>
@@ -635,7 +659,7 @@ export function choosePayment(title, kind, prefillAmount=null, opts={}){
           : method==='venmo' ? `https://venmo.com/u/${encodeURIComponent(h)}${amt>0?'?txn=pay&amount='+amt.toFixed(2):''}` : null;
         infoEl.hidden = false;
         infoEl.innerHTML = `Pay ${amt>0?fmtMoney(amt):'the agreed amount'} to <b class="notranslate">${esc(info.handle)}</b> on ${PAY_LABEL[method]}.` +
-          (link?` <a href="${link}" target="_blank" rel="noopener">Open ${PAY_LABEL[method]}</a>`:'') +
+          (link?` <a class="btn sm pay-brand ${method}" style="text-decoration:none" href="${link}" target="_blank" rel="noopener">Open ${PAY_LABEL[method]}</a>`:'') +
           ` <button class="btn sm" type="button" data-copy-handle>Copy</button>`;
         infoEl.querySelector('[data-copy-handle]').onclick = async e=>{
           try{ await navigator.clipboard.writeText(info.handle); e.target.textContent='Copied ✓'; }catch(err){}

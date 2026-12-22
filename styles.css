@@ -198,3 +198,9 @@ body[data-holiday="valentine"] .holiday-strip b,body[data-holiday="mothers"] .ho
 body[data-holiday="easter"] .holiday-strip b{font-family:'Cinzel Decorative',serif}
 body[data-holiday="fathers"] .holiday-strip b{font-family:'Alfa Slab One',serif;font-weight:400}
 body[data-holiday="usa"] .holiday-strip b,body[data-holiday="thanksgiving"] .holiday-strip b{font-family:'Rye',serif;font-weight:400}
+
+.pay-brand{border:none;color:#fff;font-weight:800}
+.pay-brand.cashapp{background:#00c853}
+.pay-brand.venmo{background:#008cff}
+.pay-brand.zelle{background:#6d1ed4}
+.pay-brand .pay-glyph{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;background:rgba(255,255,255,.25);margin-right:6px;font-weight:900}
