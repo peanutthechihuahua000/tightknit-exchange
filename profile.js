@@ -78,7 +78,7 @@ export function wireGuestSetupForm(root, userId, onSaved){
 
 export function profileEditHtml(p){
   return `<div class="wrap">
-  <h1>My profile ${p.is_guest?guestBadgeHtml:''}</h1>
+  <details open><summary style="font-size:1.25em;font-weight:700;cursor:pointer;margin:14px 0 8px">My profile ${p.is_guest?guestBadgeHtml:''}</summary>
   ${p.is_guest?`<div class="card stack">
     <b>You're browsing as a guest</b>
     <span class="small muted">Your guest profile lives on this device. Create a free account to sell, post, hire, apply, provide services and pay by card - your deals and ratings come with you. Signing out as a guest loses access to this guest profile.</span>
@@ -109,11 +109,13 @@ export function profileEditHtml(p){
     <label class="row small"><input type="checkbox" name="hide_contact" ${p.hide_contact===false?'':'checked'}> Hide contact info</label>
     <label class="row small"><input type="checkbox" id="hidePin" ${p.show_pin?'':'checked'}> Hide pin</label>
     ${p.is_guest?'':`<label class="row small"><input type="checkbox" name="delivery_driver" ${p.delivery_driver?'checked':''}> Deliver</label>
-    <div class="stack" style="gap:8px">
-      <b>Professions</b>
-      <div id="professionsEditor" class="stack" style="gap:10px" data-initial="${esc(JSON.stringify(p.professions||[]))}"></div>
-      <button class="btn sm" type="button" id="addProfessionBtn">+ Add profession</button>
-    </div>`}
+    <details>
+      <summary style="font-size:1.25em;font-weight:700;cursor:pointer">Services</summary>
+      <div class="stack" style="gap:8px;margin-top:8px">
+        <div id="professionsEditor" class="stack" style="gap:10px" data-initial="${esc(JSON.stringify(p.professions||[]))}"></div>
+        <button class="btn sm" type="button" id="addProfessionBtn">+ Add profession</button>
+      </div>
+    </details>`}
     <div class="err"></div>
     <button class="btn primary" type="submit">Save profile</button>
   </form>
@@ -121,6 +123,7 @@ export function profileEditHtml(p){
     <button class="btn danger" id="signOutBtn">${p.is_guest?'Leave guest mode':'Sign out'}</button>
     ${holidayToggleHtml()}
   </div>
+  </details>
   </div>`;
 }
 
@@ -136,33 +139,47 @@ async function uploadAvatar(userId, file){
 
 // Professions editor: up to 10 professions, each with up to 15
 // licenses/certifications and up to 50 services.
-function professionBlock(prof={}){
+function professionBlock(prof={}, open=false){
   const creds=(prof.credentials||[]).map(c=>`<div class="row" style="gap:6px"><input data-cred maxlength="80" placeholder="License / certification" value="${esc(c.name||c||'')}" style="flex:1"><button class="btn sm danger" type="button" data-remove>✕</button></div>`).join('');
   const svcs=(prof.services||[]).map(sv=>serviceBlock(sv)).join('');
-  return `<div class="card stack" data-profession style="gap:8px">
-    <div class="row" style="gap:6px"><input data-prof-name maxlength="60" placeholder="Profession" value="${esc(prof.profession||'')}" style="flex:1"><button class="btn sm danger" type="button" data-remove-prof>✕</button></div>
-    <b class="small">Licenses / certifications</b>
-    <div class="stack" data-creds style="gap:6px">${creds}</div>
-    <button class="btn sm" type="button" data-add-cred>+ Add license/certification</button>
-    <b class="small">Services</b>
-    <div class="stack" data-services style="gap:8px">${svcs}</div>
-    <button class="btn sm" type="button" data-add-service>+ Add service</button>
-  </div>`;
+  return `<details class="card" data-profession${open?' open':''}>
+    <summary style="font-weight:700;cursor:pointer" data-prof-summary>${esc(prof.profession||'New profession')}</summary>
+    <div class="stack" style="gap:8px;margin-top:8px">
+      <div class="row" style="gap:6px"><input data-prof-name maxlength="60" placeholder="Profession" value="${esc(prof.profession||'')}" style="flex:1"><button class="btn sm danger" type="button" data-remove-prof>✕</button></div>
+      <details>
+        <summary style="font-weight:700;cursor:pointer">Licenses / certifications</summary>
+        <div class="stack" style="gap:6px;margin-top:8px">
+          <div class="stack" data-creds style="gap:6px">${creds}</div>
+          <button class="btn sm" type="button" data-add-cred>+ Add license/certification</button>
+        </div>
+      </details>
+      <details>
+        <summary style="font-weight:700;cursor:pointer">Services</summary>
+        <div class="stack" style="gap:8px;margin-top:8px">
+          <div class="stack" data-services style="gap:8px">${svcs}</div>
+          <button class="btn sm" type="button" data-add-service>+ Add service</button>
+        </div>
+      </details>
+    </div>
+  </details>`;
 }
-function serviceBlock(sv={}){
-  return `<div class="card stack" data-service style="gap:6px">
-    <div class="row" style="gap:6px"><input data-sv-name maxlength="80" placeholder="Service name" value="${esc(sv.name||'')}" style="flex:1"><button class="btn sm danger" type="button" data-remove>✕</button></div>
-    <div class="row" style="gap:6px">
-      <input data-sv-price data-money type="text" inputmode="decimal" placeholder="Price $0.00" value="${sv.price!=null?esc(fmtMoney(sv.price)):''}" style="flex:1">
-      <input data-sv-price-max data-money type="text" inputmode="decimal" placeholder="Up to $0.00 (range)" value="${sv.price_max!=null?esc(fmtMoney(sv.price_max)):''}" style="flex:1">
+function serviceBlock(sv={}, open=false){
+  return `<details class="card" data-service${open?' open':''}>
+    <summary style="font-weight:700;cursor:pointer" data-sv-summary>${esc(sv.name||'New service')}</summary>
+    <div class="stack" style="gap:6px;margin-top:8px">
+      <div class="row" style="gap:6px"><input data-sv-name maxlength="80" placeholder="Service name" value="${esc(sv.name||'')}" style="flex:1"><button class="btn sm danger" type="button" data-remove>✕</button></div>
+      <div class="row" style="gap:6px">
+        <input data-sv-price data-money type="text" inputmode="decimal" placeholder="Price $0.00" value="${sv.price!=null?esc(fmtMoney(sv.price)):''}" style="flex:1">
+        <input data-sv-price-max data-money type="text" inputmode="decimal" placeholder="Up to $0.00 (range)" value="${sv.price_max!=null?esc(fmtMoney(sv.price_max)):''}" style="flex:1">
+      </div>
+      <textarea data-sv-desc maxlength="300" placeholder="Description">${esc(sv.description||'')}</textarea>
+      <div class="row small" style="gap:12px;flex-wrap:wrap">
+        <label class="row"><input type="checkbox" data-sv-negotiable ${sv.negotiable?'checked':''}> Negotiable</label>
+        <label class="row"><input type="checkbox" data-sv-cash ${sv.cash?'checked':''}> Accept cash</label>
+        <label class="row"><input type="checkbox" data-sv-barter ${sv.barter?'checked':''}> Accept trade</label>
+      </div>
     </div>
-    <textarea data-sv-desc maxlength="300" placeholder="Description">${esc(sv.description||'')}</textarea>
-    <div class="row small" style="gap:12px;flex-wrap:wrap">
-      <label class="row"><input type="checkbox" data-sv-negotiable ${sv.negotiable?'checked':''}> Negotiable</label>
-      <label class="row"><input type="checkbox" data-sv-cash ${sv.cash?'checked':''}> Accept cash</label>
-      <label class="row"><input type="checkbox" data-sv-barter ${sv.barter?'checked':''}> Accept trade</label>
-    </div>
-  </div>`;
+  </details>`;
 }
 function wireProfessionsEditor(root){
   const box=root.querySelector('#professionsEditor'); if(!box) return;
@@ -170,11 +187,11 @@ function wireProfessionsEditor(root){
   box.innerHTML=initial.map(professionBlock).join(''); wireMoneyInputs(box);
   const addBtn=root.querySelector('#addProfessionBtn');
   const refresh=()=>{ addBtn.disabled=box.querySelectorAll('[data-profession]').length>=10; };
-  addBtn.onclick=()=>{ if(box.querySelectorAll('[data-profession]').length<10){ box.insertAdjacentHTML('beforeend',professionBlock()); wireMoneyInputs(box); refresh(); } };
+  addBtn.onclick=()=>{ if(box.querySelectorAll('[data-profession]').length<10){ box.insertAdjacentHTML('beforeend',professionBlock({},true)); wireMoneyInputs(box); refresh(); } };
   box.addEventListener('click',e=>{
     const prof=e.target.closest('[data-profession]');
     if(e.target.closest('[data-remove-prof]')){ prof.remove(); refresh(); return; }
-    if(e.target.closest('[data-remove]')){ e.target.closest('.row, [data-service]').remove(); return; }
+    if(e.target.closest('[data-remove]')){ (e.target.closest('[data-service]')||e.target.closest('.row')).remove(); return; }
     if(e.target.closest('[data-add-cred]')){
       const c=prof.querySelector('[data-creds]');
       if(c.querySelectorAll('[data-cred]').length<15) c.insertAdjacentHTML('beforeend',`<div class="row" style="gap:6px"><input data-cred maxlength="80" placeholder="License / certification" style="flex:1"><button class="btn sm danger" type="button" data-remove>✕</button></div>`);
@@ -182,7 +199,17 @@ function wireProfessionsEditor(root){
     }
     if(e.target.closest('[data-add-service]')){
       const c=prof.querySelector('[data-services]');
-      if(c.querySelectorAll('[data-service]').length<50){ c.insertAdjacentHTML('beforeend',serviceBlock()); wireMoneyInputs(c); }
+      if(c.querySelectorAll('[data-service]').length<50){ c.insertAdjacentHTML('beforeend',serviceBlock({},true)); wireMoneyInputs(c); }
+    }
+  });
+  box.addEventListener('input',e=>{
+    if(e.target.matches('[data-prof-name]')){
+      const sum=e.target.closest('[data-profession]').querySelector('[data-prof-summary]');
+      if(sum) sum.textContent=e.target.value.trim()||'New profession';
+    }
+    if(e.target.matches('[data-sv-name]')){
+      const sum=e.target.closest('[data-service]').querySelector('[data-sv-summary]');
+      if(sum) sum.textContent=e.target.value.trim()||'New service';
     }
   });
   refresh();
