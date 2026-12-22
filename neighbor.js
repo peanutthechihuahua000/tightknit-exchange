@@ -68,7 +68,7 @@ function servicePicker(n, services){
     overlay.innerHTML=`<div class="ad-gate-card" style="text-align:left;max-height:88vh;overflow:auto">
       <h2 style="margin-top:0">Request service</h2>
       <div class="stack" style="gap:6px">
-        ${services.length?services.map((sv,i)=>`<label class="row" style="gap:8px"><input type="checkbox" data-svc="${i}"><span><b>${esc(sv.name)}</b> <span class="small muted">${esc(sv.profession)} · ${sv.price!=null?`<span style="color:#16a34a;font-weight:700">${fmtMoney(sv.price)}${sv.price_max!=null?'–'+fmtMoney(sv.price_max):''}</span>`:'-'}</span></span></label>`).join('')
+        ${services.length?services.map((sv,i)=>`<label style="display:flex;gap:8px;align-items:flex-start;flex-wrap:nowrap"><input type="checkbox" data-svc="${i}" style="flex:none;margin-top:3px"><span style="flex:1;min-width:0"><b>${esc(sv.name)}</b> <span class="small muted">${esc(sv.profession)} · ${sv.price!=null?`<span style="color:#16a34a;font-weight:700">${fmtMoney(sv.price)}${sv.price_max!=null?'–'+fmtMoney(sv.price_max):''}</span>`:'-'}</span></span></label>`).join('')
         :'<p class="small muted">No services listed yet — write in what you need below.</p>'}
       </div>
       <label class="f" style="margin-top:10px">Anything else?<textarea data-svc-writein maxlength="300" placeholder="Write in what you need"></textarea></label>

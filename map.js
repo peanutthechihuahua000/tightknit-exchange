@@ -572,7 +572,7 @@ export async function initMap(root, me, onProfileUpdated){
       const profLine = (n.professions||[]).map(p=>esc(p.profession)).join(', ');
       const kind = (n.delivery_driver || (n.professions||[]).length) ? 'services' : 'neighbor';
       const place = [n.neighborhood, n.city, n.state].filter(Boolean).join(', ');
-      const popup = `<div style="min-width:180px">
+      const popup = `<div style="width:240px;max-width:70vw;max-height:280px;overflow-y:auto;-webkit-overflow-scrolling:touch">
         <div style="display:flex;gap:8px;align-items:center">
           ${n.avatar_url?`<img src="${esc(n.avatar_url)}" style="width:40px;height:40px;border-radius:50%;object-fit:cover">`:''}
           <div><b>${esc(n.display_name)}</b> ${n.is_guest?guestBadgeHtml:''}${place?`<div style="font-size:.8em;opacity:.75">${esc(place)}</div>`:''}</div>
@@ -581,7 +581,7 @@ export async function initMap(root, me, onProfileUpdated){
         ${n.about?`<div style="margin-top:6px;font-size:.9em">${esc(n.about)}</div>`:''}
         <div style="margin-top:6px;font-size:.85em;opacity:.75">≈ ${n.distance.toFixed(1)} mi away</div>
       </div>`;
-      const marker = L.marker([jl,jg], {icon: pinIcon(kind, n.avatar_url)}).addTo(map).bindPopup(popup + '<button class="btn sm primary" data-view-profile style="margin-top:8px">View profile</button>');
+      const marker = L.marker([jl,jg], {icon: pinIcon(kind, n.avatar_url)}).addTo(map).bindPopup(popup + '<button class="btn sm primary" data-view-profile style="margin-top:8px">View profile</button>', {maxWidth:280, maxHeight:320});
       marker.on('popupopen', e=>{
         const btn = e.popup.getElement().querySelector('[data-view-profile]');
         if(btn) btn.addEventListener('click', ()=>{ map.closePopup(); openNeighborProfile(n, me.id, !!me.is_guest); });
