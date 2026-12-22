@@ -191,10 +191,10 @@ header.top .wrap{flex-wrap:nowrap;width:100%}
 
 .pay-checks{display:grid;grid-template-columns:1fr 1fr;gap:10px 28px}
 
-.holiday-strip b{font-size:1.15rem;letter-spacing:.02em}
-body[data-holiday="christmas"] .holiday-strip b{font-family:'Mountains of Christmas',cursive;font-size:1.45rem}
+.holiday-strip b{font-size:.95rem;letter-spacing:.02em;line-height:1}
+body[data-holiday="christmas"] .holiday-strip b{font-family:'Mountains of Christmas',cursive;font-size:1.05rem}
 body[data-holiday="newyear"] .holiday-strip b{font-family:'Cinzel Decorative',serif}
-body[data-holiday="valentine"] .holiday-strip b,body[data-holiday="mothers"] .holiday-strip b{font-family:'Great Vibes',cursive;font-size:1.5rem;font-weight:400}
+body[data-holiday="valentine"] .holiday-strip b,body[data-holiday="mothers"] .holiday-strip b{font-family:'Great Vibes',cursive;font-size:1.1rem;font-weight:400}
 body[data-holiday="easter"] .holiday-strip b{font-family:'Cinzel Decorative',serif}
 body[data-holiday="fathers"] .holiday-strip b{font-family:'Alfa Slab One',serif;font-weight:400}
 body[data-holiday="usa"] .holiday-strip b,body[data-holiday="thanksgiving"] .holiday-strip b{font-family:'Rye',serif;font-weight:400}
