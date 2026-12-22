@@ -31,6 +31,8 @@ function setCookie(lang){
   document.cookie=`googtrans=; expires=${past}; path=/`;
   document.cookie=`googtrans=; expires=${past}; path=/; domain=${location.hostname}`;
   document.cookie=`googtrans=; expires=${past}; path=/; domain=.${location.hostname}`;
+  const parts=location.hostname.split('.');
+  if(parts.length>2) document.cookie=`googtrans=; expires=${past}; path=/; domain=.${parts.slice(1).join('.')}`;
   if(lang!=='en'){
     document.cookie=`googtrans=/en/${lang}; expires=Fri, 31 Dec 9999 23:59:59 GMT; path=/`;
   }
@@ -55,10 +57,14 @@ export function initTranslate(){
     const drive=()=>{
       const combo=document.querySelector('.goog-te-combo');
       if(combo){
-        if(combo.value!==lang){
+        // Force a real change even if Google already thinks it is on
+        // this language while showing the old one.
+        combo.value='';
+        combo.dispatchEvent(new Event('change'));
+        setTimeout(()=>{
           combo.value=lang;
           combo.dispatchEvent(new Event('change'));
-        }
+        },350);
         return;
       }
       if(++tries<40) setTimeout(drive,250);
