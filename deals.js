@@ -631,8 +631,8 @@ export function choosePayment(title, kind, prefillAmount=null, opts={}){
       const info = opts.payInfo && opts.payInfo[method];
       if(info && info.handle){
         const h = info.handle.replace(/^[@$]/,'');
-        const link = method==='cashapp' ? `https://cash.app/$${encodeURIComponent(h)}`
-          : method==='venmo' ? `https://venmo.com/u/${encodeURIComponent(h)}` : null;
+        const link = method==='cashapp' ? `https://cash.app/$${encodeURIComponent(h)}${amt>0?'/'+amt.toFixed(2):''}`
+          : method==='venmo' ? `https://venmo.com/u/${encodeURIComponent(h)}${amt>0?'?txn=pay&amount='+amt.toFixed(2):''}` : null;
         infoEl.hidden = false;
         infoEl.innerHTML = `Pay ${amt>0?fmtMoney(amt):'the agreed amount'} to <b class="notranslate">${esc(info.handle)}</b> on ${PAY_LABEL[method]}.` +
           (link?` <a href="${link}" target="_blank" rel="noopener">Open ${PAY_LABEL[method]}</a>`:'') +
