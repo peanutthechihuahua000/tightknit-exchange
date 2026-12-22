@@ -180,3 +180,10 @@ body[data-holiday="usa"]{--accent:#1d4ed8;--holiday-strip:linear-gradient(90deg,
 body[data-holiday="thanksgiving"]{--accent:#c2410c;--holiday-strip:linear-gradient(90deg,#7c2d12,#c2410c,#92400e)}
 .goog-te-banner-frame,.skiptranslate{display:none!important}
 body{top:0!important}
+
+header.top .wrap{flex-wrap:nowrap;width:100%}
+.lang-picker{display:flex;align-items:center;gap:5px;margin-left:auto;color:var(--accent);flex:none}
+.lang-picker svg{width:20px;height:20px;flex:none}
+.lang-picker select{width:104px;max-width:104px;padding:5px 6px;font-size:.85rem;background:#2b2f36;color:var(--accent);border:1px solid #3a3f47;border-radius:8px;font-weight:700}
+.lang-picker option{background:#2b2f36;color:var(--accent)}
+@media (max-width:430px){header.top .brand{font-size:.98rem}.lang-picker select{width:92px;max-width:92px}}

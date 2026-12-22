@@ -109,13 +109,7 @@ export function profileEditHtml(p){
     <label class="row small"><input type="checkbox" name="hide_contact" ${p.hide_contact===false?'':'checked'}> Hide contact info</label>
     <label class="row small"><input type="checkbox" id="hidePin" ${p.show_pin?'':'checked'}> Hide pin</label>
     ${p.is_guest?'':`<label class="row small"><input type="checkbox" name="delivery_driver" ${p.delivery_driver?'checked':''}> Deliver</label>
-    <details>
-      <summary style="font-size:1.25em;font-weight:700;cursor:pointer">Services</summary>
-      <div class="stack" style="gap:8px;margin-top:8px">
-        <div id="professionsEditor" class="stack" style="gap:10px" data-initial="${esc(JSON.stringify(p.professions||[]))}"></div>
-        <button class="btn sm" type="button" id="addProfessionBtn">+ Add profession</button>
-      </div>
-    </details>`}
+`}
     <div class="err"></div>
     <button class="btn primary" type="submit">Save profile</button>
   </form>
@@ -125,6 +119,20 @@ export function profileEditHtml(p){
   </div>
   </details>
   </div>`;
+}
+
+export function servicesHtml(p){
+  if(p.is_guest) return '';
+  return `<div class="wrap"><div class="card stack">
+    <details>
+      <summary style="font-size:1.25em;font-weight:700;cursor:pointer">Services</summary>
+      <div class="stack" style="gap:8px;margin-top:8px">
+        <div id="professionsEditor" class="stack" style="gap:10px" data-initial="${esc(JSON.stringify(p.professions||[]))}"></div>
+        <button class="btn sm" type="button" id="addProfessionBtn">+ Add profession</button>
+        <button class="btn primary" type="button" id="saveServicesBtn">Save services</button>
+      </div>
+    </details>
+  </div></div>`;
 }
 
 async function uploadAvatar(userId, file){
@@ -323,6 +331,11 @@ export function wireProfileEdit(root, userId, onSaved, onSignOut){
     }catch(err){ busy(btn,false); errBox.textContent = err.message || 'Could not create your account.'; }
   });
   wireProfessionsEditor(root);
+  const saveSvcBtn=root.querySelector('#saveServicesBtn');
+  if(saveSvcBtn) saveSvcBtn.addEventListener('click',()=>{
+    const f=root.querySelector('form[data-form=profile-edit]');
+    if(f) f.requestSubmit();
+  });
   const form = root.querySelector('form[data-form=profile-edit]');
   // Avatar cropper: drag to position, slider to zoom, exports a square.
   let croppedAvatar = null;

@@ -1,6 +1,6 @@
 import { supabase } from './supabaseClient.js';
 import { getSession, getMyProfile, authGateHtml, wireAuthForm, dotsHtml, wireGuestBlocks } from './auth.js';
-import { setupFormHtml, guestSetupFormHtml, profileEditHtml, wireSetupForm, wireGuestSetupForm, wireProfileEdit } from './profile.js';
+import { setupFormHtml, guestSetupFormHtml, profileEditHtml, servicesHtml, wireSetupForm, wireGuestSetupForm, wireProfileEdit } from './profile.js';
 import { mapViewHtml, initMap } from './map.js';
 import { marketViewHtml, renderListings, newListingFormHtml, wireNewListingForm, wireListingActions } from './market.js';
 import { boardViewHtml, renderPosts, wireBoardForm, wireBoardActions } from './board.js';
@@ -338,7 +338,7 @@ async function renderTab(){
     wireAlertActions(content, ()=>renderTab());
   } else if(tab === 'profile'){
     const canModerate = !!(profile.is_admin || profile.is_moderator);
-    content.innerHTML = profileEditHtml(profile) + (isGuest?'':pushHtml()) + myDealsHtml(isGuest) + (canModerate ? adminPanelHtml(profile) : '');
+    content.innerHTML = profileEditHtml(profile) + (isGuest?'':pushHtml()) + servicesHtml(profile) + myDealsHtml(isGuest) + (canModerate ? adminPanelHtml(profile) : '');
     renderMyDeals(content, session.user.id);
     if(!isGuest) wirePush(content, session.user.id);
     if(canModerate) renderAdminPanel(content, profile);
