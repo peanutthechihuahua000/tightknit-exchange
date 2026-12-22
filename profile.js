@@ -128,6 +128,11 @@ export function servicesHtml(p){
       <div class="stack" style="gap:8px;margin-top:8px">
         <div id="professionsEditor" class="stack" style="gap:10px" data-initial="${esc(JSON.stringify(p.professions||[]))}"></div>
         <button class="btn sm" type="button" id="addProfessionBtn">+ Add profession</button>
+        <div class="pay-checks small">
+          <label class="row"><input type="checkbox" id="acceptCashapp" ${p.accept_cashapp?'checked':''}> Accept Cash App</label>
+          <label class="row"><input type="checkbox" id="acceptVenmo" ${p.accept_venmo?'checked':''}> Accept Venmo</label>
+          <label class="row"><input type="checkbox" id="acceptZelle" ${p.accept_zelle?'checked':''}> Accept Zelle</label>
+        </div>
         <button class="btn primary" type="button" id="saveServicesBtn">Save services</button>
       </div>
     </details>`;
@@ -329,6 +334,11 @@ export function wireProfileEdit(root, userId, onSaved, onSignOut){
     }catch(err){ busy(btn,false); errBox.textContent = err.message || 'Could not create your account.'; }
   });
   wireProfessionsEditor(root);
+  supabase.from('profiles').select('accept_cashapp,accept_venmo,accept_zelle').eq('id', userId).maybeSingle()
+    .then(({data})=>{ if(!data) return;
+      const set=(id,v)=>{ const el=root.querySelector(id); if(el) el.checked=!!v; };
+      set('#acceptCashapp',data.accept_cashapp); set('#acceptVenmo',data.accept_venmo); set('#acceptZelle',data.accept_zelle);
+    });
   const saveSvcBtn=root.querySelector('#saveServicesBtn');
   if(saveSvcBtn) saveSvcBtn.addEventListener('click',()=>{
     const f=root.querySelector('form[data-form=profile-edit]');
@@ -408,6 +418,9 @@ export function wireProfileEdit(root, userId, onSaved, onSignOut){
         address:(d.address||'').trim(), city:(d.city||'').trim()||null, state:(d.state||'').trim()||null,
         professions, price_from: null,
         delivery_driver: !!d.delivery_driver, hide_contact: !!d.hide_contact,
+        accept_cashapp: !!root.querySelector('#acceptCashapp')?.checked,
+        accept_venmo: !!root.querySelector('#acceptVenmo')?.checked,
+        accept_zelle: !!root.querySelector('#acceptZelle')?.checked,
         show_pin: !root.querySelector('#hidePin').checked
       };
       const place=[d.zip,d.city,d.state].filter(Boolean).join(' ').trim();

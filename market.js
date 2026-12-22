@@ -58,7 +58,7 @@ export async function renderListings(root, myId, canModerate=false, isGuest=fals
       ${l.video_url?`<video class="listing-video" src="${esc(l.video_url)}" controls playsinline preload="metadata"></video>`:''}
       <p>${esc(l.description||'')}</p>
       <div class="small muted">${l._expired ? 'This listing has come down. Watch a short ad to put it back up for 2 more weeks.' : `Listed for ${daysLeft} more day${daysLeft===1?'':'s'}${l._highlighted ? ' · ⭐ highlighted' : ''}`}</div>
-      <div class="small muted">${l.allow_barter?'Open to trade':''} ${l.allow_cash?'· Cash ok':''} ${l.allow_delivery?'· Delivery possible':''}</div>
+      <div class="small muted">${[l.allow_barter?'Open to trade':'',l.allow_cash?'Cash ok':'',l.accept_cashapp?'Cash App ok':'',l.accept_venmo?'Venmo ok':'',l.accept_zelle?'Zelle ok':'',l.allow_delivery?'Delivery possible':''].filter(Boolean).join(' · ')}</div>
       ${l.owner_id===myId?`<div class="row">
           <button class="btn sm" data-act="toggle-sold" data-id="${l.id}" data-sold="${l.sold}">${l.sold?'Mark available':'Mark sold'}</button>
           ${!l._highlighted && !l._expired ? `<button class="btn sm" data-act="highlight-listing" data-id="${l.id}">⭐ Highlight 24h (watch ad)</button>` : ''}
@@ -66,7 +66,7 @@ export async function renderListings(root, myId, canModerate=false, isGuest=fals
           <button class="btn sm danger" data-act="delete-listing" data-id="${l.id}">Delete</button>
         </div>`
         :`${isGuest?'<div class="small muted">Request to buy to connect with the seller.</div>':`<div class="small">Contact <span class="notranslate">${esc(seller.display_name||'the seller')}</span>: ${esc(seller.phone||'no phone')} · ${esc(seller.contact_email||'no email')}</div>`}
-          <div class="row">${!l.sold?`<button class="btn sm primary" data-deal data-other="${l.owner_id}" data-myrole="buyer" data-otherrole="seller" data-kind="sale" data-amount="${(String(l.price).match(/[0-9]+(\.[0-9]{1,2})?/)||[''])[0]}" data-title="Buy: ${esc(l.title)}">Request to buy</button>`:''}${reportButtonHtml('listing', l.id)}${canModerate?`<button class="btn sm danger" data-act="delete-listing" data-id="${l.id}">Remove (admin)</button>`:''}</div>`}
+          <div class="row">${!l.sold?`<button class="btn sm primary" data-deal data-other="${l.owner_id}" data-myrole="buyer" data-otherrole="seller" data-kind="sale" data-amount="${(String(l.price).match(/[0-9]+(\.[0-9]{1,2})?/)||[''])[0]}" data-accept-cashapp="${l.accept_cashapp?'1':'0'}" data-accept-venmo="${l.accept_venmo?'1':'0'}" data-accept-zelle="${l.accept_zelle?'1':'0'}" data-title="Buy: ${esc(l.title)}">Request to buy</button>`:''}${reportButtonHtml('listing', l.id)}${canModerate?`<button class="btn sm danger" data-act="delete-listing" data-id="${l.id}">Remove (admin)</button>`:''}</div>`}
     </div>`;
   }).join('');
   const applyFilter=()=>{
@@ -91,9 +91,12 @@ export function newListingFormHtml(){
     <label class="f">Photos<input id="photoFiles" type="file" accept="image/*" multiple></label>
     <label class="f">Video <span class="small muted">(optional, 20 seconds max — watch a short ad to add it)</span><input id="videoFile" type="file" accept="video/*"></label>
     <p class="small muted">Listings stay up for 2 weeks. You can extend yours for 2 more weeks, or highlight it at the top for 24 hours, by watching a short ad.</p>
-    <div class="row small">
+    <div class="pay-checks small">
       <label class="row"><input type="checkbox" name="allow_barter"> Allow trade</label>
       <label class="row"><input type="checkbox" name="allow_cash" checked> Accept cash</label>
+      <label class="row"><input type="checkbox" name="accept_cashapp"> Accept Cash App</label>
+      <label class="row"><input type="checkbox" name="accept_venmo"> Accept Venmo</label>
+      <label class="row"><input type="checkbox" name="accept_zelle"> Accept Zelle</label>
       <label class="row"><input type="checkbox" name="allow_delivery" checked> Allow delivery</label>
     </div>
     <div class="err"></div>
@@ -174,7 +177,8 @@ export function wireNewListingForm(root, userId, onDone){
         description:(d.description||'').trim(), photos, video_url,
         expires_at: new Date(Date.now() + 14*86400000).toISOString(),
         allow_full:true, allow_disc:true, allow_barter:!!d.allow_barter,
-        allow_cash:!!d.allow_cash, allow_card:true, allow_delivery:!!d.allow_delivery
+        allow_cash:!!d.allow_cash, allow_card:true, allow_delivery:!!d.allow_delivery,
+        accept_cashapp:!!d.accept_cashapp, accept_venmo:!!d.accept_venmo, accept_zelle:!!d.accept_zelle
       });
       if(error) throw error;
       onDone();

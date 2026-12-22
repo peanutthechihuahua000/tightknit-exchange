@@ -33,7 +33,8 @@ export function wireDealButtons(root, myId, onDone, isGuest=false){
   root.querySelectorAll('[data-deal]').forEach(b=>b.addEventListener('click', async ()=>{
     b.disabled = true;
     try{
-      const choice = await choosePayment(b.dataset.title, b.dataset.kind, b.dataset.amount ? parseFloat(b.dataset.amount) : null, {guest:isGuest});
+      const payInfo = await fetchPayInfo(b.dataset.other, b.dataset);
+      const choice = await choosePayment(b.dataset.title, b.dataset.kind, b.dataset.amount ? parseFloat(b.dataset.amount) : null, {guest:isGuest, payInfo});
       if(!choice){ b.disabled = false; return; }
       busy(b);
       await createDeal({
@@ -53,8 +54,28 @@ export function wireDealButtons(root, myId, onDone, isGuest=false){
 const DELIVERY_STEPS = {
   card:   ['picked_up','arrived','complete'],
   cash:   ['got_payment','picked_up','arrived','complete'],
-  barter: ['got_payment','picked_up','arrived','complete']
+  barter: ['got_payment','picked_up','arrived','complete'],
+  cashapp:['got_payment','picked_up','arrived','complete'],
+  venmo:  ['got_payment','picked_up','arrived','complete'],
+  zelle:  ['got_payment','picked_up','arrived','complete']
 };
+export const PAY_LABEL = {card:'card',cash:'cash',barter:'trade',cashapp:'Cash App',venmo:'Venmo',zelle:'Zelle'};
+// Seller/provider payment handles + which direct-pay apps they accept.
+// Listing checkboxes ride on the button dataset; otherwise the
+// profile's provider checkboxes decide.
+export async function fetchPayInfo(userId, dataset={}){
+  const {data} = await supabase.from('profiles')
+    .select('cashapp,venmo,zelle,accept_cashapp,accept_venmo,accept_zelle')
+    .eq('id', userId).maybeSingle();
+  if(!data) return {};
+  const info={};
+  for(const m of ['cashapp','venmo','zelle']){
+    const flag = dataset['accept'+m[0].toUpperCase()+m.slice(1)];
+    info[m] = { handle:(data[m]||'').trim(),
+      accepted: flag!==undefined ? flag==='1' : !!data['accept_'+m] };
+  }
+  return info;
+}
 const STEP_LABEL = {
   picked_up:'Picked up', arrived:'Arrived', complete:'Complete',
   got_payment:'Got payment/trade'
@@ -163,6 +184,11 @@ export function myDealsHtml(isGuest=false, services=''){
         <button class="btn auto" id="payoutSetupBtn">💳 Set up</button>
         <button class="btn auto" id="payoutRemoveBtn">Remove</button>
       </div>
+      <div class="pay-btns">
+        <button class="btn auto" data-pay-handle="cashapp">Cash App</button>
+        <button class="btn auto" data-pay-handle="venmo">Venmo</button>
+        <button class="btn auto" data-pay-handle="zelle">Zelle</button>
+      </div>
     </details>`}
     <details><summary style="font-size:1.25em;font-weight:700;cursor:pointer">Activity</summary><div id="activityInbox" class="stack" style="margin-top:10px"><p class="small muted">${dotsHtml}</p></div></details>
     <details><summary style="font-size:1.25em;font-weight:700;cursor:pointer">My deals</summary><div id="myDeals" class="stack" style="margin-top:10px"><p class="small muted">${dotsHtml}</p></div></details>
@@ -227,6 +253,28 @@ export async function renderMyDeals(root, myId, onChanged){
       payoutBtn.innerHTML = setUp ? '💳 Edit' : '💳 Set up';
       if(removeBtn) removeBtn.style.display = setUp ? '' : 'none';
     });
+  // Cash App / Venmo / Zelle handles buyers pay directly.
+  const handleBtns = root.querySelectorAll('[data-pay-handle]');
+  const labelHandles = handles => handleBtns.forEach(btn=>{
+    const m = btn.dataset.payHandle, h = (handles[m]||'').trim();
+    btn.textContent = PAY_LABEL[m] + (h ? ' ' + h : ' +');
+  });
+  supabase.from('profiles').select('cashapp,venmo,zelle').eq('id', myId).maybeSingle()
+    .then(({data})=>{ if(data) labelHandles(data); });
+  handleBtns.forEach(btn=>btn.onclick = async ()=>{
+    const m = btn.dataset.payHandle;
+    const {data} = await supabase.from('profiles').select(m).eq('id', myId).maybeSingle();
+    const cur = (data && data[m]) || '';
+    const hint = m==='cashapp' ? 'Your $cashtag, like $YourName'
+      : m==='venmo' ? 'Your Venmo username, like @YourName'
+      : 'Your Zelle email or phone number';
+    const val = prompt(hint + ' (leave blank to remove)', cur);
+    if(val===null) return;
+    const {error} = await supabase.from('profiles').update({[m]: val.trim()||null}).eq('id', myId);
+    if(error){ alert(error.message + ' (run schema-update-v131.txt in Supabase first)'); return; }
+    const {data:fresh} = await supabase.from('profiles').select('cashapp,venmo,zelle').eq('id', myId).maybeSingle();
+    if(fresh) labelHandles(fresh);
+  });
   if(payoutBtn) payoutBtn.onclick = async ()=>{
     busy(payoutBtn);
     try{ await startPayoutSetup(); }
@@ -272,7 +320,7 @@ export async function renderMyDeals(root, myId, onChanged){
     return `<div class="card stack" style="gap:4px">
       <div class="row between"><b>${esc(d.title)}</b><span class="pill">${esc(d.status.replace(/_/g,' '))}</span></div>
       ${amountHtml(d)}
-      <div class="small muted">With <span class="notranslate">${esc(names[otherId]||'a neighbor')}</span> · you are the ${roleName(myRole).toLowerCase()}${d.payment_method?` · pay by ${esc(d.payment_method==='barter'?'trade':d.payment_method)}`:''}${d.paid?' · PAID ✓':''} · ${new Date(d.created_at).toLocaleDateString()}</div>
+      <div class="small muted">With <span class="notranslate">${esc(names[otherId]||'a neighbor')}</span> · you are the ${roleName(myRole).toLowerCase()}${d.payment_method?` · pay by ${esc(PAY_LABEL[d.payment_method]||d.payment_method)}`:''}${d.paid?' · PAID ✓':''} · ${new Date(d.created_at).toLocaleDateString()}</div>
       ${tradeHtml}
     </div>`;
   }).join('');
@@ -325,7 +373,7 @@ export async function renderActivity(root, myId, onChanged){
     else if(d.status==='requested') line = d.party_a===myId
       ? `Request sent: ${d.title} to ${other}` : `New request: ${d.title} from ${other}`;
     if(line) entries.push({when:d.created_at, line,
-      details:`${d.title} · with ${other} · you are the ${roleName(myRole).toLowerCase()}${money(d)?' · '+money(d):''} · pay by ${d.payment_method==='barter'?'trade':(d.payment_method||'')}${d.paid?' · PAID ✓':''} · ${d.status.replace(/_/g,' ')}`});
+      details:`${d.title} · with ${other} · you are the ${roleName(myRole).toLowerCase()}${money(d)?' · '+money(d):''} · pay by ${PAY_LABEL[d.payment_method]||d.payment_method||''}${d.paid?' · PAID ✓':''} · ${d.status.replace(/_/g,' ')}`});
   });
   (contacts||[]).forEach(c=>{
     const other=names[c.requester_id===myId?c.target_id:c.requester_id]||'a neighbor';
@@ -555,11 +603,14 @@ export function choosePayment(title, kind, prefillAmount=null, opts={}){
         : `<label class="f">Agreed amount<input data-amount data-money type="text" inputmode="decimal" placeholder="$0.00" value="${prefillAmount>0?fmtMoney(prefillAmount):''}" style="font-size:24px;font-weight:800;color:#16a34a"></label>`}
       <div class="stack" style="gap:6px;margin:10px 0">
         ${opts.guest
-          ? '<div class="small muted">Guests pay with cash or Trade. Create a free account in the Me tab to pay by card.</div>'
+          ? '<div class="small muted">Guests pay with cash, Trade, or a payment app. Create a free account in the Me tab to pay by card.</div>'
           : '<label class="row"><input type="radio" name="paymethod" value="card" checked> 💳 Card <span class="small muted">(default — buyer/client covers the card fee, seller gets the full amount)</span></label>'}
         <label class="row"><input type="radio" name="paymethod" value="cash" ${opts.guest?'checked':''}> 💵 Cash</label>
+        ${['cashapp','venmo','zelle'].filter(m=>opts.payInfo && opts.payInfo[m] && opts.payInfo[m].accepted && opts.payInfo[m].handle)
+          .map(m=>`<label class="row"><input type="radio" name="paymethod" value="${m}"> ${{cashapp:'💲 Cash App',venmo:'🟦 Venmo',zelle:'🟪 Zelle'}[m]} <span class="small muted notranslate">${esc(opts.payInfo[m].handle)}</span></label>`).join('')}
         <label class="row"><input type="radio" name="paymethod" value="barter"> 🤝 Trade</label>
       </div>
+      <div class="small" data-pay-info hidden style="background:var(--surface2,#f3f4f6);border-radius:10px;padding:10px"></div>
       <div data-trade-wrap hidden><button class="btn" data-offer type="button">🤝 Offer</button> <span class="small muted" data-offer-summary></span></div>
       <div class="small muted" data-fee></div>
       <button class="btn primary" data-go>Send request</button>
@@ -576,6 +627,20 @@ export function choosePayment(title, kind, prefillAmount=null, opts={}){
         feeEl.textContent = `Card total: $${(amt+fee).toFixed(2)} (includes $${fee.toFixed(2)} card + Tightknit fee). Seller receives $${amt.toFixed(2)}.`;
       } else feeEl.textContent = '';
       overlay.querySelector('[data-trade-wrap]').hidden = method!=='barter';
+      const infoEl = overlay.querySelector('[data-pay-info]');
+      const info = opts.payInfo && opts.payInfo[method];
+      if(info && info.handle){
+        const h = info.handle.replace(/^[@$]/,'');
+        const link = method==='cashapp' ? `https://cash.app/$${encodeURIComponent(h)}`
+          : method==='venmo' ? `https://venmo.com/u/${encodeURIComponent(h)}` : null;
+        infoEl.hidden = false;
+        infoEl.innerHTML = `Pay ${amt>0?fmtMoney(amt):'the agreed amount'} to <b class="notranslate">${esc(info.handle)}</b> on ${PAY_LABEL[method]}.` +
+          (link?` <a href="${link}" target="_blank" rel="noopener">Open ${PAY_LABEL[method]}</a>`:'') +
+          ` <button class="btn sm" type="button" data-copy-handle>Copy</button>`;
+        infoEl.querySelector('[data-copy-handle]').onclick = async e=>{
+          try{ await navigator.clipboard.writeText(info.handle); e.target.textContent='Copied ✓'; }catch(err){}
+        };
+      } else infoEl.hidden = true;
     };
     amountEl.addEventListener('input', updateFee); updateFee();
     const milesEl=overlay.querySelector('[data-miles]'), tipEl=overlay.querySelector('[data-tip]');

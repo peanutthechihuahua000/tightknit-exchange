@@ -1,7 +1,7 @@
 import { supabase } from './supabaseClient.js';
 import { esc, busy, dotsHtml, guestBadgeHtml } from './auth.js';
 import { getContacts } from './contacts.js';
-import { wireDealButtons, choosePayment, createDeal, fmtMoney } from './deals.js';
+import { wireDealButtons, choosePayment, createDeal, fmtMoney, fetchPayInfo } from './deals.js';
 
 export function professionsHtml(professions){
   return (professions||[]).map(p=>`
@@ -122,7 +122,8 @@ export async function openNeighborProfile(n, myId, viewerIsGuest=false){
     const picked = await servicePicker(n, services);
     if(!picked) return;
     const prefill = services.filter(sv=>picked.includes(sv.name)).reduce((sum,sv)=>sum+(Number(sv.price)||0),0);
-    const choice = await choosePayment(`Service from ${n.display_name}`, 'service', prefill>0?prefill:null, {guest:viewerIsGuest});
+    const payInfo = await fetchPayInfo(n.id);
+    const choice = await choosePayment(`Service from ${n.display_name}`, 'service', prefill>0?prefill:null, {guest:viewerIsGuest, payInfo});
     if(!choice) return;
     busy(svcBtn);
     try{

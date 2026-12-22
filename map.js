@@ -602,7 +602,7 @@ export async function initMap(root, me, onProfileUpdated){
         </div>
         ${(jobPrompts[n.id]||[]).map(a=>jobPromptHtml(a,n)).join('')}
         ${(activeDeals[n.id]||[]).map(d=>`<div data-deal-prompt style="margin-top:8px">
-          <div class="small" style="text-align:center">${esc(d.title)} · ${esc(d.status.replace(/_/g,' '))} · pay by ${esc(d.payment_method==='barter'?'trade':d.payment_method)}</div>
+          <div class="small" style="text-align:center">${esc(d.title)} · ${esc(d.status.replace(/_/g,' '))} · pay by ${esc({barter:'trade',cashapp:'Cash App',venmo:'Venmo',zelle:'Zelle'}[d.payment_method]||d.payment_method)}</div>
           <div style="text-align:center;margin-bottom:6px">${amountHtml(d)}</div>
           <div class="row" style="gap:6px;flex-wrap:wrap;justify-content:center">${dealActionsHtml(d, me.id, n.display_name, myRated, !!me.is_guest)}</div>
         </div>`).join('')}
