@@ -39,17 +39,28 @@ function setCookie(lang){
     document.cookie=`googtrans=/en/${googleCode(lang)}; expires=Fri, 31 Dec 9999 23:59:59 GMT; path=/`;
   }
 }
-// Brand name in the local alphabet for right-to-left languages, so it
-// reads in the same direction as the sentence around it. Usernames and
+// Brand name in the local alphabet for non-Latin scripts, so it reads
+// with the sentence around it. Usernames and
 // display names are untouched.
-const BRAND_RTL = {
+const BRAND_LOCAL = {
   he:['טייטניט','אקסצ\'יינג'],
   ar:['تايت نيت','إكستشينج'],
   ur:['ٹائٹ نٹ','ایکسچینج'],
-  fa:['تایتنیت','اکسچنج']
+  fa:['تایتنیت','اکسچنج'],
+  el:['Τάιτνιτ','Εξτσέιντζ'],
+  ru:['Тайтнит','Эксчейндж'],
+  uk:['Тайтніт','Ексчейндж'],
+  hi:['टाइटनिट','एक्सचेंज'],
+  bn:['টাইটনিট','এক্সচেঞ্জ'],
+  'zh-CN':['泰特尼特','艾克斯钱奇'],
+  'zh-TW':['泰特尼特','艾克斯錢奇'],
+  ja:['タイトニット','エクスチェンジ'],
+  ko:['타이트닛','익스체인지'],
+  th:['ไทท์นิต','เอ็กซ์เชนจ์'],
+  am:['ታይትኒት','ኤክስቼንጅ']
 };
 export function brandInLocalAlphabet(lang=currentLang()){
-  const parts=BRAND_RTL[lang]; if(!parts) return;
+  const parts=BRAND_LOCAL[lang]; if(!parts) return;
   const full=parts.join(' ');
   document.querySelectorAll('.brand').forEach(el=>{
     el.innerHTML=parts[0]+' <i>'+parts[1]+'</i>';
