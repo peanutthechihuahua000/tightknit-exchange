@@ -629,9 +629,15 @@ export function choosePayment(title, kind, prefillAmount=null, opts={}){
           ? '<div class="small muted">Guests pay with cash, Trade, or a payment app. Create a free account in the Me tab to pay by card.</div>'
           : '<label class="row"><input type="radio" name="paymethod" value="card" checked> 💳 Card <span class="small muted">(default — buyer/client covers the card fee, seller gets the full amount)</span></label>'}
         <label class="row"><input type="radio" name="paymethod" value="cash" ${opts.guest?'checked':''}> 💵 Cash</label>
-        ${['cashapp','venmo','zelle'].filter(m=>opts.payInfo && opts.payInfo[m] && opts.payInfo[m].accepted && opts.payInfo[m].handle)
-          .map(m=>`<label class="row"><input type="radio" name="paymethod" value="${m}"> <span class="pay-brand ${m}" style="border-radius:8px;padding:2px 10px"><span class="pay-glyph">${{cashapp:'$',venmo:'V',zelle:'Z'}[m]}</span>${PAY_LABEL[m]}</span> <span class="small muted notranslate">${esc(opts.payInfo[m].handle)}</span></label>`).join('')}
         <label class="row"><input type="radio" name="paymethod" value="barter"> 🤝 Trade</label>
+        <label class="row"><input type="radio" name="paymethod" value="other"> Other</label>
+        <div data-other-wrap hidden style="margin-left:28px" class="stack">
+        ${['cashapp','venmo','zelle'].map(m=>{
+          const info=opts.payInfo && opts.payInfo[m];
+          const ready=!!(info && info.accepted && info.handle);
+          return `<label class="row" style="${ready?'':'opacity:.45'}"><input type="radio" name="payother" value="${m}" ${ready?'':'disabled'}> <span class="pay-brand ${m}" style="border-radius:8px;padding:2px 10px"><span class="pay-glyph">${{cashapp:'$',venmo:'V',zelle:'Z'}[m]}</span>${PAY_LABEL[m]}</span>${ready?` <span class="small muted notranslate">${esc(info.handle)}</span>`:' <span class="small muted">Not set up</span>'}</label>`;
+        }).join('')}
+        </div>
       </div>
       <div class="small" data-pay-info hidden style="background:var(--surface2,#f3f4f6);border-radius:10px;padding:10px"></div>
       <div data-trade-wrap hidden><button class="btn" data-offer type="button">🤝 Offer</button> <span class="small muted" data-offer-summary></span></div>
@@ -642,9 +648,14 @@ export function choosePayment(title, kind, prefillAmount=null, opts={}){
     document.body.appendChild(overlay); wireMoneyInputs(overlay);
     const amountEl = overlay.querySelector('[data-amount]');
     const feeEl = overlay.querySelector('[data-fee]');
+    const selectedMethod = ()=>{
+      const picked = overlay.querySelector('input[name=paymethod]:checked')?.value || 'card';
+      return picked==='other' ? (overlay.querySelector('input[name=payother]:checked')?.value || 'other') : picked;
+    };
     const updateFee = ()=>{
       const amt = parseMoney(amountEl.value);
-      const method = overlay.querySelector('input[name=paymethod]:checked').value;
+      const method = selectedMethod();
+      overlay.querySelector('[data-other-wrap]').hidden = overlay.querySelector('input[name=paymethod]:checked')?.value!=='other';
       if(method==='card' && amt>0){
         const fee = amt*0.029 + 0.30 + amt*0.02;
         feeEl.textContent = `Card total: $${(amt+fee).toFixed(2)} (includes $${fee.toFixed(2)} card + Tightknit fee). Seller receives $${amt.toFixed(2)}.`;
@@ -678,7 +689,7 @@ export function choosePayment(title, kind, prefillAmount=null, opts={}){
       updateFee();
     };
     if(milesEl){ milesEl.addEventListener('input',updateDelivery); tipEl.addEventListener('input',updateDelivery); }
-    overlay.querySelectorAll('input[name=paymethod]').forEach(r=>r.addEventListener('change', updateFee));
+    overlay.querySelectorAll('input[name=paymethod],input[name=payother]').forEach(r=>r.addEventListener('change', updateFee));
     let tradeOfferData = null;
     overlay.querySelector('[data-offer]').onclick = async ()=>{
       const offer = await tradeOfferForm(tradeOfferData);
@@ -691,7 +702,8 @@ export function choosePayment(title, kind, prefillAmount=null, opts={}){
     overlay.querySelector('[data-cancel]').addEventListener('click', ()=>{ overlay.remove(); resolve(null); });
     overlay.querySelector('[data-go]').addEventListener('click', ()=>{
       const amt = parseMoney(amountEl.value);
-      const method = overlay.querySelector('input[name=paymethod]:checked')?.value || 'card';
+      const method = selectedMethod();
+      if(method==='other'){ feeEl.textContent = 'Choose Cash App, Venmo, or Zelle.'; return; }
       if(milesEl && !(parseFloat(milesEl.value)>0)){ feeEl.textContent = 'Enter the delivery miles.'; milesEl.focus(); return; }
       if(method!=='barter' && !(amt>0)){ feeEl.textContent = 'Enter the agreed amount.'; amountEl.focus(); return; }
       if(method==='barter' && !tradeOfferData){ feeEl.textContent = 'Tap Offer and fill in what you are trading.'; return; }
