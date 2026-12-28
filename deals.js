@@ -234,6 +234,13 @@ export function dealActionsHtml(d, myId, otherName, rated, isGuest=false){
       const fee = Math.round(d.amount_cents*0.029)+30+Math.round(d.amount_cents*0.02);
       actions += `${actions?' ':''}<button class="btn sm primary" data-deal-act="pay" data-id="${d.id}">💳 Pay $${((d.amount_cents+fee)/100).toFixed(2)} by card</button>`;
     }
+    // v140: Cash App / Venmo / Zelle pay button appears only after the
+    // other person accepts (active), same as card. Before that the buyer
+    // only picks the app in the request screen; nobody should pay a
+    // seller who has not accepted yet.
+    if(['cashapp','venmo','zelle'].includes(d.payment_method) && d.amount_cents && payerRoles.includes(myRole) && ['active','awaiting_confirmation'].includes(d.status)){
+      actions += `${actions?' ':''}<button class="btn sm primary pay-brand ${d.payment_method}" data-deal-act="pay-app" data-id="${d.id}">Pay ${fmtMoney(d.amount_cents/100)} on ${PAY_LABEL[d.payment_method]}</button>`;
+    }
     if(!d.amount_cents && d.payment_method!=='barter' && ['requested','active','awaiting_confirmation','completed'].includes(d.status))
       actions += `${actions?' ':''}<button class="btn sm" data-deal-act="set-amount" data-id="${d.id}">💲 Set amount</button>`;
     if(d.trade_offer) actions += `${actions?' ':''}<button class="btn sm" data-deal-act="view-trade" data-id="${d.id}">🤝 View trade</button>`;
@@ -482,6 +489,35 @@ function wireDeliveryButtons(box, deals, root, myId, onChanged){
     else alert(toPickup?'No seller pickup address on file. Ask the buyer.':'No precise address on file for this delivery.');
   });
 }
+// v140: shown from the Neighbors card after the deal is accepted, so the
+// Open link (amount prefilled) and Copy live where every other deal
+// action lives, instead of on the request screen before acceptance.
+export async function showPayApp(deal, myId){
+  const m = deal.payment_method;
+  const otherId = deal.party_a===myId ? deal.party_b : deal.party_a;
+  const {data} = await supabase.from('profiles').select('cashapp,venmo,zelle').eq('id', otherId).maybeSingle();
+  const handle = ((data && data[m]) || '').trim();
+  if(!handle){ alert('They have not saved a ' + PAY_LABEL[m] + ' handle.'); return; }
+  const amt = deal.amount_cents ? deal.amount_cents/100 : 0;
+  const h = handle.replace(/^[@$]/,'');
+  const link = m==='cashapp' ? `https://cash.app/$${encodeURIComponent(h)}${amt>0?'/'+amt.toFixed(2):''}`
+    : m==='venmo' ? `https://venmo.com/u/${encodeURIComponent(h)}${amt>0?'?txn=pay&amount='+amt.toFixed(2):''}` : null;
+  const overlay=document.createElement('div'); overlay.className='ad-gate-overlay';
+  overlay.innerHTML=`<div class="ad-gate-card" style="text-align:left">
+    <h2 style="margin-top:0">Pay on ${PAY_LABEL[m]}</h2>
+    <p>Pay ${amt>0?fmtMoney(amt):'the agreed amount'} to <b class="notranslate">${esc(handle)}</b> on ${PAY_LABEL[m]}.</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap">
+      ${link?`<a class="btn pay-brand ${m}" style="text-decoration:none" href="${link}" target="_blank" rel="noopener">Open ${PAY_LABEL[m]}</a>`:''}
+      <button class="btn" type="button" data-copy-handle>Copy</button>
+      <button class="btn" type="button" data-close>Close</button>
+    </div></div>`;
+  document.body.appendChild(overlay);
+  overlay.querySelector('[data-copy-handle]').onclick = async e=>{
+    try{ await navigator.clipboard.writeText(handle); e.target.textContent='Copied ✓'; }catch(err){}
+  };
+  overlay.querySelector('[data-close]').onclick=()=>overlay.remove();
+  overlay.addEventListener('click',e=>{ if(e.target===overlay) overlay.remove(); });
+}
 export function wireDealActions(container, deals, myId, names, rerender){
   container.querySelectorAll('[data-deal-act]').forEach(b=>b.addEventListener('click', async e=>{
     e.stopPropagation();
@@ -492,11 +528,12 @@ export function wireDealActions(container, deals, myId, names, rerender){
       setTimeout(()=>{ b.dataset.armed=''; b.textContent='Cancel'; },4000);
       return;
     }
-    if(act==='view-trade' || act==='set-amount') b.disabled = true; else busy(b);
+    if(act==='view-trade' || act==='set-amount' || act==='pay-app') b.disabled = true; else busy(b);
     try{
       if(act==='set-amount'){ const ok=await setDealAmount(deal); b.disabled=false; if(ok && rerender) await rerender(); return; }
       else if(act==='view-trade'){ showTradeOffer(deal, names[deal.party_a===myId?deal.party_b:deal.party_a]); b.disabled=false; return; }
       else if(act==='pay'){ await startCardPayment(deal.id); return; }
+      else if(act==='pay-app'){ await showPayApp(deal, myId); b.disabled=false; return; }
       else if(act==='accept'){
         if(deal.kind==='delivery'){
           const {data:claimed} = await supabase.rpc('claim_delivery',{p_deal:deal.id});
@@ -639,7 +676,6 @@ export function choosePayment(title, kind, prefillAmount=null, opts={}){
         }).join('')}
         </div>
       </div>
-      <div class="small" data-pay-info hidden style="background:var(--surface2,#f3f4f6);border-radius:10px;padding:10px"></div>
       <div data-trade-wrap hidden><button class="btn" data-offer type="button">🤝 Offer</button> <span class="small muted" data-offer-summary></span></div>
       <div class="small muted" data-fee></div>
       <button class="btn primary" data-go>Send request</button>
@@ -661,20 +697,9 @@ export function choosePayment(title, kind, prefillAmount=null, opts={}){
         feeEl.textContent = `Card total: $${(amt+fee).toFixed(2)} (includes $${fee.toFixed(2)} card + Tightknit fee). Seller receives $${amt.toFixed(2)}.`;
       } else feeEl.textContent = '';
       overlay.querySelector('[data-trade-wrap]').hidden = method!=='barter';
-      const infoEl = overlay.querySelector('[data-pay-info]');
-      const info = opts.payInfo && opts.payInfo[method];
-      if(info && info.handle){
-        const h = info.handle.replace(/^[@$]/,'');
-        const link = method==='cashapp' ? `https://cash.app/$${encodeURIComponent(h)}${amt>0?'/'+amt.toFixed(2):''}`
-          : method==='venmo' ? `https://venmo.com/u/${encodeURIComponent(h)}${amt>0?'?txn=pay&amount='+amt.toFixed(2):''}` : null;
-        infoEl.hidden = false;
-        infoEl.innerHTML = `Pay ${amt>0?fmtMoney(amt):'the agreed amount'} to <b class="notranslate">${esc(info.handle)}</b> on ${PAY_LABEL[method]}.` +
-          (link?` <a class="btn sm pay-brand ${method}" style="text-decoration:none" href="${link}" target="_blank" rel="noopener">Open ${PAY_LABEL[method]}</a>`:'') +
-          ` <button class="btn sm" type="button" data-copy-handle>Copy</button>`;
-        infoEl.querySelector('[data-copy-handle]').onclick = async e=>{
-          try{ await navigator.clipboard.writeText(info.handle); e.target.textContent='Copied ✓'; }catch(err){}
-        };
-      } else infoEl.hidden = true;
+      // v140: no Open/Copy pay box here. Picking Cash App, Venmo, or
+      // Zelle only chooses how they will pay; the pay button shows on
+      // the Neighbors card after the other person accepts the request.
     };
     amountEl.addEventListener('input', updateFee); updateFee();
     const milesEl=overlay.querySelector('[data-miles]'), tipEl=overlay.querySelector('[data-tip]');
