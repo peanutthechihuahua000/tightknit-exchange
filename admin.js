@@ -23,9 +23,6 @@ export function adminPanelHtml(profile) {
     <p class="small muted">Everyone with an account, whether or not they show a pin on the map. Street addresses and exact locations are never shown here.</p>
     <input id="adminMemberSearch" type="search" placeholder="Search name, username, email, city, service…" style="margin-bottom:10px">
     <div id="adminMembers" class="stack"><p class="muted small">Loading members…</p></div></details>
-    <details style="margin-top:20px"><summary style="font-size:1.25em;font-weight:700;cursor:pointer">Bots</summary>
-    <p class="small muted">[SAMPLE] profiles only. They are not real members and do not appear under All members.</p>
-    <div id="adminBots" class="stack"><p class="muted small">Loading bots…</p></div></details>
     <details style="margin-top:20px"><summary style="font-size:1.25em;font-weight:700;cursor:pointer">Recent actions</summary>
     <div id="adminActions" class="stack" style="margin-top:10px"><p class="muted small">Loading…</p></div></details>
   </div>`;
@@ -51,11 +48,10 @@ export async function renderAdminPanel(root, me) {
   const reportsEl = root.querySelector('#adminReports');
   const membersEl = root.querySelector('#adminMembers');
   const actionsEl = root.querySelector('#adminActions');
-  const botsEl = root.querySelector('#adminBots');
   if (!reportsEl) return;
 
   const memberCols = 'id,username,display_name,about,avatar_url,neighborhood,city,state,professions,delivery_driver,price_from,show_pin,radius_miles,is_admin,is_moderator,banned,suspended_until,created_at';
-  const [{ data: reports, error: rErr }, membersRes, { data: actions }, botsRes] = await Promise.all([
+  const [{ data: reports, error: rErr }, membersRes, { data: actions }] = await Promise.all([
     supabase.from('reports').select('*').eq('resolved', false).order('created_at', { ascending: false }).limit(50),
     // is_guest arrives with v118 SQL; fall back so the panel never breaks.
     supabase.from('profiles').select(memberCols + ',is_guest')
@@ -63,8 +59,7 @@ export async function renderAdminPanel(root, me) {
       .then(r => r.error
         ? supabase.from('profiles').select(memberCols).order('created_at', { ascending: true }).limit(1000)
         : r),
-    supabase.from('moderation_actions').select('*').order('created_at', { ascending: false }).limit(20),
-    supabase.from('sample_profiles').select('id,display_name,city,state,professions,delivery_driver').order('state').order('city').limit(5000)
+    supabase.from('moderation_actions').select('*').order('created_at', { ascending: false }).limit(20)
   ]);
   const members = membersRes.data, mErr = membersRes.error;
 
@@ -151,9 +146,6 @@ export async function renderAdminPanel(root, me) {
     wireAdminButtons();
   };
 
-  if(botsEl) botsEl.innerHTML = botsRes && !botsRes.error && botsRes.data
-    ? `<p class="small muted">${botsRes.data.length} sample bots</p>` + botsRes.data.slice(0,200).map(b=>`<div class="card small"><b style="color:#b45309">[SAMPLE]</b> <b class="notranslate">${esc(b.display_name)}</b> · ${esc([b.city,b.state].filter(Boolean).join(', '))}${(b.professions||[]).length?` · ${esc(b.professions.map(x=>x.profession).join(', '))}`:''}${b.delivery_driver?' · Delivers':''}</div>`).join('') + (botsRes.data.length>200?'<p class="small muted">Showing first 200.</p>':'')
-    : '<div class="card muted">No sample bots yet — run schema-update-v141-samples.txt in Supabase.</div>';
   actionsEl.innerHTML = actions && actions.length
     ? actions.map(a => `<div class="card small">${esc(nameOf(a.actor_id))} — <b>${esc(a.action)}</b>${a.target_id ? ` · ${esc(nameOf(a.target_id))}` : ''}${a.details ? ` · ${esc(a.details)}` : ''}<div class="muted">${new Date(a.created_at).toLocaleString()}</div></div>`).join('')
     : '<div class="card muted">No moderation actions yet.</div>';

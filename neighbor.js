@@ -96,7 +96,7 @@ export async function openNeighborProfile(n, myId, viewerIsGuest=false){
   overlay.innerHTML = `<div class="ad-gate-card" style="text-align:left;max-height:88vh;overflow:auto">
     <div class="row" style="gap:10px;align-items:center">
       ${n.avatar_url?`<img src="${esc(n.avatar_url)}" style="width:56px;height:56px;border-radius:50%;object-fit:cover">`:''}
-      <div>${n.is_sample?'<div style="font-weight:800;color:#b45309">[SAMPLE]</div>':''}<h2 style="margin:0" class="notranslate">${esc(n.display_name)} ${n.is_guest?guestBadgeHtml:''}</h2>
+      <div><h2 style="margin:0" class="notranslate">${esc(n.display_name)} ${n.is_guest?guestBadgeHtml:''}</h2>
       ${place?`<div class="small muted">${esc(place)}</div>`:''}</div>
       <button class="btn sm" data-close style="margin-left:auto">✕</button>
     </div>
@@ -108,7 +108,7 @@ export async function openNeighborProfile(n, myId, viewerIsGuest=false){
     <div data-ratings class="stack" style="gap:2px">${dotsHtml}</div>
     <h3 style="margin:10px 0 4px">Public activity</h3>
     <div data-activity class="stack" style="gap:4px">${dotsHtml}</div>
-    ${n.id!==myId && !n.is_sample?`<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:10px">
+    ${n.id!==myId?`<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:10px">
       ${(n.professions||[]).length?`<button class="btn sm primary" data-service-request>Request service</button>`:''}
       ${n.delivery_driver?`<button class="btn sm primary" data-deal data-other="${n.id}" data-myrole="client" data-otherrole="driver" data-kind="delivery" data-title="Delivery by ${esc(n.display_name)}">Request delivery</button>`:''}
     </div>`:''}
@@ -134,7 +134,7 @@ export async function openNeighborProfile(n, myId, viewerIsGuest=false){
     }catch(err){ busy(svcBtn,false); alert(err.message); }
   };
 
-  const [contacts, byRole, listings, posts, jobs, myReqRes] = n.is_sample ? [{},{},{data:[]},{data:[]},{data:[]},{data:null}] : await Promise.all([
+  const [contacts, byRole, listings, posts, jobs, myReqRes] = await Promise.all([
     getContacts([n.id]),
     fetchRatings(n.id),
     supabase.from('listings').select('title,price,sold,created_at').eq('owner_id', n.id).order('created_at',{ascending:false}).limit(5),
